@@ -1,0 +1,79 @@
+name: Fork release build
+
+# Signed release APK for this fork, built on GitHub with the fork's own keystore
+# (secrets LOCUS_KEYSTORE_B64, LOCUS_KEYSTORE_PASSWORD, LOCUS_KEY_ALIAS, the same
+# names release.yml reads). The APK is a workflow artifact, not a GitHub release.
+# It installs over earlier builds from this fork, not over upstream Locus,
+# which is signed with a different key.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "core/**"
+      - "feature/**"
+      - "build-logic/**"
+      - "gradle/**"
+      - ".github/workflows/fork-release.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Signed release APK (arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # core:terminal builds libtermux.so with this NDK, read from its one
+      # definition in gradle/libs.versions.toml, as release.yml does.
+      - name: Install NDK
+        run: |
+          NDK_VERSION=$(sed -nE 's/^ndk = "([^"]+)"$/\1/p' gradle/libs.versions.toml)
+          if [ -z "$NDK_VERSION" ]; then echo "::error::No ndk line in gradle/libs.versions.toml."; exit 1; fi
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+
+      - name: Decode keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.LOCUS_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::LOCUS_KEYSTORE_B64 secret is not set."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/locus-fork.keystore"
+          echo "LOCUS_KEYSTORE_FILE=$RUNNER_TEMP/locus-fork.keystore" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        env:
+          LOCUS_KEYSTORE_PASSWORD: ${{ secrets.LOCUS_KEYSTORE_PASSWORD }}
+          LOCUS_KEY_ALIAS: ${{ secrets.LOCUS_KEY_ALIAS }}
+        run: |
+          ./gradlew :app:assembleRelease -Plocus.abi=arm64-v8a
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk \
+            "dist/locus-fork-${GITHUB_SHA::7}-arm64-v8a.apk"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: locus-fork-release-arm64-v8a
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
