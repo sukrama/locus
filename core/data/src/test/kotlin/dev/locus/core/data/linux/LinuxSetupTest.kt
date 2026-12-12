@@ -233,6 +233,9 @@ class LinuxSetupTest {
         setup.refreshPackages()
         runCurrent()
         assertEquals(setOf(LinuxPackage.Git), setup.state.value.installedPackages)
+        // Checked and absent is Missing, not Unknown: the card only offers tools for Missing ones,
+        // so it stays quiet while a fresh process hasn't checked yet.
+        assertEquals(PackageState.Missing, setup.state.value.packages[LinuxPackage.Python])
 
         setup.remove()
         runCurrent()

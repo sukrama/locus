@@ -61,7 +61,9 @@ class LinuxViewModel(
     @Inject constructor(setup: LinuxSetup, linux: LinuxEnvironment, terminals: TerminalSessions, @IoDispatcher io: CoroutineDispatcher) :
         this(setup, linux, io, { terminals.closeAll() })
 
-    private val selected = MutableStateFlow(DEFAULT_PACKAGES)
+    // The defaults are a suggestion for a fresh install only; with Linux already ready nothing is
+    // ticked, so the card never flashes an install button for tools that may already be there.
+    private val selected = MutableStateFlow(if (linux.status.value == LinuxStatus.Ready) emptySet() else DEFAULT_PACKAGES)
     private val facts = MutableStateFlow(LinuxFacts(version = linux.version))
 
     /** Services, read every few seconds while the card is on screen. */

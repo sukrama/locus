@@ -146,6 +146,16 @@ class LinuxEnvironment @Inject constructor(@param:ApplicationContext private val
     /** What Linux sees as `/tmp`. */
     val tempRoot: File get() = tmp
 
+    /**
+     * Every installed apk package name, from apk's database in the rootfs (`P:` lines), read directly
+     * instead of starting proot to run `apk info`. Null when the database can't be read.
+     */
+    fun installedApkPackages(): Set<String>? = runCatching {
+        File(rootfs, "lib/apk/db/installed").useLines { lines ->
+            lines.filter { it.startsWith("P:") }.map { it.removePrefix("P:").trim() }.filter { it.isNotEmpty() }.toSet()
+        }
+    }.getOrNull()
+
     init {
         // LocusApplication already did this; it's repeated here so no process can start Linux without it.
         ProcIsolation.makeNotDumpable()

@@ -38,9 +38,10 @@ enum class LinuxPackage(val label: String, @param:StringRes val noteRes: Int, va
     Curl("curl", R.string.data_linux_package_curl_note, listOf("curl"), downloadMb = 1, diskMb = 1),
 }
 
-/** How one offered package stands: unknown, already there, waiting, being installed, or failed. */
+/** How one offered package stands: not checked yet, checked and absent, already there, waiting, being installed, or failed. */
 sealed interface PackageState {
     data object Unknown : PackageState
+    data object Missing : PackageState
     data object Installed : PackageState
     data object Queued : PackageState
     data object Installing : PackageState
@@ -81,6 +82,9 @@ interface LinuxOps {
     val status: StateFlow<LinuxStatus>
     suspend fun ensureInstalled()
     suspend fun run(command: String, timeoutMs: Long, maxChars: Int): CommandResult
+
+    /** Every installed apk package name, read without starting Linux; null when that can't be read. */
+    suspend fun installedApkPackages(): Set<String>? = null
     suspend fun uninstall()
     suspend fun repair(): String
 }
@@ -90,6 +94,7 @@ class EnvironmentLinuxOps(private val linux: LinuxEnvironment) : LinuxOps {
     override val status: StateFlow<LinuxStatus> get() = linux.status
     override suspend fun ensureInstalled() { linux.ensureInstalled() }
     override suspend fun run(command: String, timeoutMs: Long, maxChars: Int) = linux.run(command, timeoutMs = timeoutMs, maxChars = maxChars)
+    override suspend fun installedApkPackages() = linux.installedApkPackages()
     override suspend fun uninstall() { linux.uninstall() }
     override suspend fun repair() = linux.repair()
 }
@@ -322,7 +327,17 @@ class LinuxSetup(
     private suspend fun refreshInstalled() {
         val installed = installedPackages()
         _state.update { s ->
-            s.copy(packages = LinuxPackage.entries.associateWith { p -> if (p in installed) PackageState.Installed else s.packages[p].takeUnless { it == PackageState.Installed } ?: PackageState.Unknown })
+            s.copy(
+                packages = LinuxPackage.entries.associateWith { p ->
+                    when {
+                        p in installed -> PackageState.Installed
+                        // A failure stays visible until a retry succeeds; anything else checked and absent is Missing,
+                        // which the card tells apart from Unknown (not checked yet in this process).
+                        s.packages[p] is PackageState.Failed -> s.packages.getValue(p)
+                        else -> PackageState.Missing
+                    }
+                },
+            )
         }
     }
 
@@ -332,9 +347,12 @@ class LinuxSetup(
 
     /** The offered packages whose apk names are all installed. */
     private suspend fun installedPackages(): Set<LinuxPackage> {
-        val names = LinuxPackage.entries.flatMap { it.apk }.distinct()
-        val r = linux.run(names.joinToString("; ") { "apk info -e $it >/dev/null 2>&1 && echo ok:$it" } + "; true", timeoutMs = 60_000, maxChars = 4_000)
-        val ok = r.output.lines().map { it.trim() }.filter { it.startsWith("ok:") }.map { it.removePrefix("ok:") }.toSet()
+        // Reading apk's database from the rootfs is instant; starting proot just to ask apk is not.
+        val ok = linux.installedApkPackages() ?: run {
+            val names = LinuxPackage.entries.flatMap { it.apk }.distinct()
+            val r = linux.run(names.joinToString("; ") { "apk info -e $it >/dev/null 2>&1 && echo ok:$it" } + "; true", timeoutMs = 60_000, maxChars = 4_000)
+            r.output.lines().map { it.trim() }.filter { it.startsWith("ok:") }.map { it.removePrefix("ok:") }.toSet()
+        }
         return LinuxPackage.entries.filter { p -> p.apk.all { it in ok } }.toSet()
     }
 

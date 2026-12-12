@@ -218,7 +218,9 @@ private fun Installed(
                 }
             }
         }
-        if (LinuxPackage.entries.any { state.packages[it] != PackageState.Installed }) {
+        // Only offer tools once a check has actually found one missing: Unknown means this process
+        // hasn't checked yet, and offering an install then is a guess that flickers on every entry.
+        if (LinuxPackage.entries.any { state.packages[it] == PackageState.Missing || state.packages[it] is PackageState.Failed }) {
             Text(stringResource(R.string.workspace_linux_add_tools), style = LocusType.cardTitle)
             PackagePicker(state, viewModel::toggle, enabled = true)
             if (state.selected.isNotEmpty()) {

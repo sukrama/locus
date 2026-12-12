@@ -134,7 +134,7 @@ internal fun ColumnScope.LinuxStep(state: OnboardingUiState, viewModel: Onboardi
                     PackageState.Queued -> StatusPill(stringResource(R.string.onboarding_linux_package_waiting), Tone.Neutral)
                     PackageState.Installing -> InlineSpinner(color = MaterialTheme.colorScheme.primary, contentDescription = stringResource(R.string.onboarding_linux_installing))
                     is PackageState.Failed -> StatusPill(stringResource(R.string.onboarding_linux_failed), Tone.Critical)
-                    PackageState.Unknown -> Unit
+                    PackageState.Unknown, PackageState.Missing -> Unit
                 }
             }
             (pkg as? PackageState.Failed)?.let { OutputBlock(it.detail.asString(), Modifier.padding(start = Spacing.sm + Sizes.touchTarget, end = Spacing.lg, bottom = Spacing.md)) }
