@@ -82,13 +82,11 @@
             </intent-filter>
         </activity>
 
-        <!-- The default digital assistant (docs/design/android-bridge.md). The ACTION_ASSIST alias
-             qualifies in AOSP, but retail OEM settings (ColorOS among them) only list apps with a
-             VoiceInteractionService, so the services below are the marker that makes Locus appear
-             under Settings → Default apps → Digital assistant app. The assist gesture, or holding
-             the power button where that's set to the assistant, then opens home's ask bar. Locus
-             reads none of the assist extras: it never sees the screen of the app the gesture came
-             from. -->
+        <!-- The default digital assistant (docs/design/android-bridge.md): an exported activity handling
+             ACTION_ASSIST is enough for Android to list Locus under Settings → Default apps → Digital
+             assistant app (no VoiceInteractionService). The assist gesture, or holding the power button
+             where that's set to the assistant, then opens home's ask bar. Locus reads none of the
+             assist extras: it never sees the screen of the app the gesture came from. -->
         <activity-alias
             android:name=".AssistLocus"
             android:exported="true"
@@ -99,33 +97,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
-
-        <service
-            android:name=".AssistVoiceInteractionService"
-            android:exported="true"
-            android:label="@string/assist_label"
-            android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.voice_interaction"
-                android:resource="@xml/voice_interaction_service" />
-        </service>
-
-        <service
-            android:name=".AssistSessionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION" />
-
-        <service
-            android:name=".AssistRecognitionService"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.speech.RecognitionService" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
 
         <!-- The automation intents (docs/design/android-bridge.md). Exported without a permission so apps
              that can't declare RUN_TASK can still ask; the activity confirms with the user unless Android
