@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -357,7 +359,7 @@ private fun ChatDock(
     offer: ComposerOffer,
     onSend: () -> Unit,
 ) {
-    BottomDock {
+    BottomDock { Column(Modifier.navigationBarsPadding().imePadding()) {
         // At a large font a long problem or question scrolls in place, so the composer stays on screen.
         Column(Modifier.heightIn(max = Sizes.inlineScroll * 2).verticalScroll(rememberScrollState())) {
             PhaseBanner(header, state, actions, sheets)
@@ -372,7 +374,7 @@ private fun ChatDock(
             onStop = actions.onStop,
             offer = offer,
         )
-    }
+    } }
 }
 
 /** Under the title: the agent's logo and name, and where it runs. */
