@@ -315,7 +315,12 @@ class ExternalAgentSession(
             offline(launchProblem(e, where))
             return null
         }
-        val c = AcpClient(transport, scope, Host(), files = files != null, terminalAuth = where is ExternalWhere.Phone, terminals = terminalStarter != null)
+        val c = AcpClient(
+            transport, scope, Host(),
+            files = files != null && !spec.ownTools,
+            terminalAuth = where is ExternalWhere.Phone,
+            terminals = terminalStarter != null && !spec.ownTools,
+        )
         client = c
         terminals = terminalStarter?.let { starter -> ExternalTerminals(scope, starter, where.cwd, blockReason, onChange = ::terminalChanged) }
         c.start()

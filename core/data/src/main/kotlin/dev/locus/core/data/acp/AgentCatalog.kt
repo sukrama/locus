@@ -94,6 +94,13 @@ data class ExternalAgentSpec(
     /** Bun-built: may stop with "Bad system call" under proot on some phones. */
     val prootRisk: Boolean = false,
     /**
+     * The agent must keep its own file and terminal tools: Locus does not advertise the ACP client
+     * fs/terminal capabilities to it. OpenCode's free models are refused by its gateway when the
+     * request lacks the agent's own read/bash tools, with a misleading "Free usage limit reached"
+     * error, while its terminal UI (own tools) works from the same phone and address.
+     */
+    val ownTools: Boolean = false,
+    /**
      * Variables the agent needs in Locus's Linux (not over SSH), set for its launch, its sign-in, its
      * sign-in check and its sign-out ([onPhone]). Flags and paths only, never a secret.
      */
@@ -374,6 +381,7 @@ object AgentCatalog {
             desktopInstall = "curl -fsSL https://opencode.ai/v2/install | bash",
             desktopSignIn = "opencode auth login",
             prootRisk = true,
+            ownTools = true,
             source = "https://opencode.ai/docs/acp/",
         ),
         ExternalAgentSpec(
