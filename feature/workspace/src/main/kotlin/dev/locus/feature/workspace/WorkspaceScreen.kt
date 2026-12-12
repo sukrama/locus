@@ -296,7 +296,8 @@ fun WorkspaceRoute(
                 icon = LocusIcons.Folder,
             )
             else -> LazyColumn(
-                Modifier.fillMaxSize(),
+                // Shrinks above the keyboard, so an inline rename row can scroll clear of it.
+                Modifier.fillMaxSize().androidx.compose.foundation.layout.imePadding(),
                 contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = padding.calculateTopPadding() + Spacing.sm, bottom = Spacing.xxl),
             ) {
                 // A connected folder says once, above its files, that Linux can't see it (docs/design/connected-folders.md).

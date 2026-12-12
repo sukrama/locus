@@ -5,6 +5,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -82,15 +86,15 @@ internal fun FileContextMenu(
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        val shape = RoundedCornerShape(24.dp)
+        val shape = RoundedCornerShape(20.dp)
         Column(
             Modifier
-                .width(248.dp)
+                .width(196.dp)
                 .alpha(fade.value)
                 .shadow(16.dp, shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
                 .border(1.dp, Locus.colors.hairline, shape)
-                .padding(vertical = Spacing.sm),
+                .padding(vertical = Spacing.xs),
         ) {
             MenuItem(LocusIcons.Edit, stringResource(R.string.workspace_files_rename)) { onDismiss(); onRename() }
             MenuItem(LocusIcons.Copy, stringResource(R.string.workspace_files_copy_path)) { onDismiss(); onCopyPath() }
@@ -107,12 +111,12 @@ internal fun FileContextMenu(
 @Composable
 private fun MenuItem(icon: ImageVector, label: String, tint: Color = MaterialTheme.colorScheme.onSurface, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(56.dp).clickable(onClick = onClick).padding(horizontal = 20.dp),
+        Modifier.fillMaxWidth().height(48.dp).clickable(onClick = onClick).padding(horizontal = Spacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(IconSize.medium))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(IconSize.small))
         Spacer(Modifier.width(Spacing.md))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = tint)
     }
 }
 
@@ -141,6 +145,7 @@ internal class AnchoredMenuPosition(private val marginPx: Int, private val gapPx
  * the extension selected so typing replaces that and keeps the extension. Done (or the keyboard's
  * Done) saves through [onSave]; the close button abandons the edit.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun RenameRow(
     entry: WorkspaceEntry,
@@ -154,9 +159,15 @@ internal fun RenameRow(
         mutableStateOf(TextFieldValue(entry.name, selection = androidx.compose.ui.text.TextRange(0, selectTo)))
     }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        // The keyboard is still rising; once it's up, scroll the row clear of it.
+        delay(350)
+        bringIntoView.bringIntoView()
+    }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm),
+        modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView).padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FileTypeIcon(entry.name, entry.isDirectory)
