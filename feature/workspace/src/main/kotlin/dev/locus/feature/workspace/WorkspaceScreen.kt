@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -150,7 +151,7 @@ fun WorkspaceRoute(
     // Only while back stays in the Workspace (a file, the trash, a folder): at the top, back is the app's,
     // whose predictive back shows the screen underneath as the finger moves.
     BackHandler(enabled = viewModel.canGoUp(state)) { if (!viewModel.up()) onBack() }
-    state.confirmingDelete?.let { pending -> ConfirmConnectedDelete(pending, viewModel::confirmDelete, viewModel::cancelDelete) }
+    state.confirmingDelete?.let { pending -> DeleteConfirmSheet(pending, viewModel::confirmDelete, viewModel::cancelDelete) }
 
     // Per-file viewer state: source/preview toggle and the top bar's fact (pages, dimensions, language).
     val openPath = state.openFile?.path
@@ -297,7 +298,7 @@ fun WorkspaceRoute(
             )
             else -> LazyColumn(
                 // Shrinks above the keyboard, so an inline rename row can scroll clear of it.
-                Modifier.fillMaxSize().androidx.compose.foundation.layout.imePadding(),
+                Modifier.fillMaxSize().imePadding(),
                 contentPadding = PaddingValues(start = Spacing.lg, end = Spacing.lg, top = padding.calculateTopPadding() + Spacing.sm, bottom = Spacing.xxl),
             ) {
                 // A connected folder says once, above its files, that Linux can't see it (docs/design/connected-folders.md).
@@ -409,22 +410,6 @@ fun WorkspaceRoute(
         }
     }
     } // ProvideLocusFeedback
-}
-
-/**
- * "Delete report.pdf?" for a file in a connected folder: it goes from the person's own storage (and
- * whatever syncs it), so unlike a workspace file it asks first. Locus still keeps a copy in Trash.
- */
-@Composable
-internal fun ConfirmConnectedDelete(pending: PendingDelete, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    ConfirmSheet(
-        title = stringResource(R.string.workspace_files_delete_connected_title, pending.name),
-        message = stringResource(R.string.workspace_files_delete_connected_message, pending.folder),
-        confirmLabel = stringResource(R.string.workspace_files_delete),
-        tone = Tone.Critical,
-        onConfirm = onConfirm,
-        onDismiss = onDismiss,
-    )
 }
 
 @Composable

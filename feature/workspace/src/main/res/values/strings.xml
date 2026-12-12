@@ -23,6 +23,12 @@
     <string name="workspace_files_rename_cancel">Cancel rename</string>
     <string name="workspace_files_name_invalid">That name can\'t be used.</string>
     <string name="workspace_files_name_taken">%1$s already exists here.</string>
+    <string name="workspace_files_delete_title">Delete %1$s?</string>
+    <string name="workspace_files_delete_message">It moves to Trash, where you can restore it.</string>
+    <string name="workspace_files_delete_permanently">Delete permanently</string>
+    <string name="workspace_files_delete_permanently_note">Skips Trash. This can\'t be undone.</string>
+    <string name="workspace_files_deleted_permanently">Deleted permanently.</string>
+    <string name="workspace_files_cancel">Cancel</string>
     <string name="workspace_files_terminal">Terminal</string>
     <string name="workspace_files_browser">Browser</string>
     <string name="workspace_files_import">Import files</string>

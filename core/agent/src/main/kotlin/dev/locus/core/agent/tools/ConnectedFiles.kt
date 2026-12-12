@@ -403,6 +403,19 @@ class ConnectedFiles internal constructor(
         return entry
     }
 
+    /** Deletes what's at [t] for good, keeping no copy in the trash. Only the user asks for this. */
+    fun deletePermanently(t: Target) {
+        if (t.segments.isEmpty()) throw ToolException("A connected folder itself can't be deleted from Locus; the user can disconnect it in Workspace → Connected folders.")
+        val e = existing(t)
+        if (!e.canDelete) throw ToolException("The storage app that holds ${ConnectedFolders.pathOf(t.folder)} doesn't let apps delete '${t.path}'.")
+        try {
+            provider(t) { tree(t).delete(t.segments) }
+        } finally {
+            forget(t.parent!!)
+            forget(t)
+        }
+    }
+
     /** Keeps a copy of file [t] before it is overwritten. */
     fun backup(t: Target, reason: TrashEntry.Reason): TrashEntry = keep(t, existing(t), reason)
 

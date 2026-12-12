@@ -332,6 +332,7 @@
     <string name="data_workspace_name_invalid">That name can\'t be used.</string>
     <string name="data_workspace_name_taken">%1$s already exists here.</string>
     <string name="data_workspace_rename_failed">Could not rename %1$s.</string>
+    <string name="data_workspace_delete_failed">Could not delete %1$s.</string>
     <string name="data_workspace_gone">%1$s isn\'t there any more.</string>
     <string name="data_folder_already_connected">That folder is already connected as %1$s.</string>
     <!-- Why an approved plan can't start on the model picked for it, inside chat_run_plan_run_unavailable (RunNote.PlanRunUnavailable). -->

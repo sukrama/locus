@@ -49,8 +49,8 @@ data class WorkspaceUiState(
     /** Why the open connected folder can't be listed (its grant was lost, it's gone); null when it can. */
     val folderError: UiText? = null,
     /**
-     * A connected folder's file waiting for "Delete" to be confirmed: deleting it removes it from the
-     * person's own storage (and anything syncing it), so it asks first, as the agent's delete_path does.
+     * A file or folder waiting for "Delete" to be confirmed, with the choice of Trash or permanent.
+     * [PendingDelete.folder] is where a connected folder's file lives on the phone, null in the workspace.
      */
     val confirmingDelete: PendingDelete? = null,
 ) {
@@ -60,8 +60,8 @@ data class WorkspaceUiState(
             ?.let { parts -> connected.firstOrNull { it.folder.name == parts[1] }?.folder }
 }
 
-/** A file in a connected folder about to be deleted: its [path], its [name] and where the [folder] is on the phone. */
-data class PendingDelete(val path: String, val name: String, val folder: String)
+/** A file or folder about to be deleted: its [path], its [name], and for a connected folder, where its [folder] is on the phone. */
+data class PendingDelete(val path: String, val name: String, val folder: String?)
 
 /** A connected folder and how it's doing; [status] is null until checked. */
 data class ConnectedFolderRow(val folder: dev.locus.core.model.ConnectedFolder, val status: dev.locus.core.data.folders.FolderStatus? = null)
@@ -287,23 +287,34 @@ class WorkspaceViewModel @Inject constructor(
     }
 
     /**
-     * Delete from the viewer. A workspace file goes to Trash at once (the message offers Undo); a file in
-     * a connected folder is deleted from the person's storage, so it waits for [confirmDelete].
+     * Delete, from a row's menu or the viewer: always asks first, with Trash or permanent as the
+     * choice. A connected folder's file also names where it lives, since deleting it removes it
+     * from the person's own storage (and anything syncing it).
      */
     fun requestDelete(path: String) {
-        if (!repository.isConnected(path)) {
-            delete(path)
-            return
+        val folder = if (repository.isConnected(path)) {
+            _uiState.value.connected.firstOrNull { path.startsWith("${dev.locus.core.model.ConnectedFolders.PREFIX}/${it.folder.name}/") }
+                ?.folder?.let { it.source.ifBlank { it.name } }
+        } else {
+            null
         }
-        val folder = _uiState.value.connected.firstOrNull { path.startsWith("${dev.locus.core.model.ConnectedFolders.PREFIX}/${it.folder.name}/") }?.folder
-        _uiState.update { it.copy(confirmingDelete = PendingDelete(path, path.substringAfterLast('/'), folder?.let { it.source.ifBlank { it.name } } ?: path.substringBeforeLast('/'))) }
+        _uiState.update { it.copy(confirmingDelete = PendingDelete(path, path.substringAfterLast('/'), folder)) }
     }
 
-    /** Deletes the connected file [requestDelete] asked about. */
-    fun confirmDelete() {
+    /** Deletes what [requestDelete] asked about: to Trash, or for good when [permanently]. */
+    fun confirmDelete(permanently: Boolean) {
         val pending = _uiState.value.confirmingDelete ?: return
         _uiState.update { it.copy(confirmingDelete = null) }
-        delete(pending.path)
+        if (!permanently) {
+            delete(pending.path)
+            return
+        }
+        launchSafely {
+            openedFromOutside = false
+            repository.deletePermanently(pending.path)
+            _uiState.update { it.copy(openFile = null, message = UiText.Res(R.string.workspace_files_deleted_permanently), undoTrashId = null) }
+            refresh()
+        }
     }
 
     fun cancelDelete() = _uiState.update { it.copy(confirmingDelete = null) }

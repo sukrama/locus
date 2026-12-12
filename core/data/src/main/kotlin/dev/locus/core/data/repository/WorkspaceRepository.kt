@@ -233,6 +233,17 @@ class WorkspaceRepository @Inject constructor(
         c.target(path)?.let { c.uriOf(it) }
     }
 
+    /** Deletes [path] for good, keeping no copy in Trash. Only the user asks for this. */
+    suspend fun deletePermanently(path: String) = withContext(io) {
+        val c = workspace.connected
+        c?.target(path)?.let { return@withContext c.deletePermanently(it) }
+        val file = workspace.resolve(path)
+        if (!file.exists()) fail(EngineText.Res(R.string.data_workspace_gone, file.name), "${file.name} isn't there any more.")
+        if (!file.deleteRecursively()) {
+            fail(EngineText.Res(R.string.data_workspace_delete_failed, file.name), "Could not delete ${file.name}.")
+        }
+    }
+
     /** Whether [path] is in a connected folder rather than the workspace. */
     fun isConnected(path: String): Boolean = workspace.connected?.claims(path) == true
 

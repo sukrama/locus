@@ -115,7 +115,7 @@ class WorkspaceViewModelTest {
     }
 
     @Test
-    fun `deleting from a connected folder asks first, a workspace file goes to Trash at once`() = runTest {
+    fun `deleting always asks first, Trash by default and permanent only when chosen`() = runTest {
         try {
             val g = TestGraph(backgroundScope, dispatcher = StandardTestDispatcher(testScheduler))
             val dir = java.io.File(g.root, "phone/Download/Receipts").apply { mkdirs() }
@@ -136,18 +136,22 @@ class WorkspaceViewModelTest {
             assertTrue(receipt.exists())
 
             vm.requestDelete("folders/receipts/march.pdf")
-            vm.confirmDelete()
+            vm.confirmDelete(permanently = false)
             val deleted = vm.uiState.first { it.undoTrashId != null }
             assertFalse(receipt.exists())
             assertEquals(UiText.Res(R.string.workspace_files_deleted_connected), deleted.message)
             vm.messageShown()
 
-            // A workspace file has Trash and Undo, so it doesn't ask.
+            // A workspace file asks too; permanent skips Trash and offers no Undo.
             val notes = g.workspace.resolve("notes.txt").apply { parentFile?.mkdirs(); writeText("buy milk") }
             vm.requestDelete("notes.txt")
-            assertNull(vm.uiState.value.confirmingDelete)
-            vm.uiState.first { it.undoTrashId != null }
+            val askingNotes = assertNotNull(vm.uiState.value.confirmingDelete)
+            assertNull(askingNotes.folder)
+            assertTrue(notes.exists())
+            vm.confirmDelete(permanently = true)
+            val gone = vm.uiState.first { it.message == UiText.Res(R.string.workspace_files_deleted_permanently) }
             assertFalse(notes.exists())
+            assertNull(gone.undoTrashId)
         } finally {
             host.clear()
         }
