@@ -691,6 +691,10 @@ fun LocusSheet(
     val canDismiss by androidx.compose.runtime.rememberUpdatedState(dismissible)
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = { if (canDismiss) onDismiss() },
+        // A sheet whose content scrolls must not also drag: the two fight over the same gesture,
+        // and on a full-height sheet the drag animation never settles — the whole sheet judders
+        // up and down until it is closed. Back, a tap outside and its own buttons still close it.
+        sheetGesturesEnabled = !scrollable,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(
             skipPartiallyExpanded = true,
             confirmValueChange = { canDismiss || it != androidx.compose.material3.SheetValue.Hidden },
