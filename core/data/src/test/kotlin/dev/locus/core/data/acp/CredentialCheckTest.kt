@@ -5,10 +5,11 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /**
  * Each agent's sign-in check ([ExternalAgentSpec.credentialCheck]) run by a real shell against a made-up
- * home: 0 signed in, 1 not, anything else "can't tell". Stand-in programs play `kiro-cli` and `opencode`.
+ * home: 0 signed in, 1 not, anything else "can't tell". Stand-in programs play `kiro-cli` and `agy`.
  */
 class CredentialCheckTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -88,16 +89,9 @@ class CredentialCheckTest {
     }
 
     @Test
-    fun `OpenCode lists its integrations`() {
-        program("opencode", "No authenticated integrations", 0)
-        assertEquals(1, check("opencode"))
-        program("opencode", "GitHub Copilot              stored", 0)
-        assertEquals(0, check("opencode"))
-        program("opencode", "", 159)
-        assertEquals(2, check("opencode"))
-        // A stored key answers without starting opencode.
-        file(".local/share/opencode/auth.json", "{\"openai\":{}}")
-        assertEquals(0, check("opencode"))
+    fun `OpenCode sign-in is optional, so it has no credential check`() {
+        // Its free models work signed out: a chat must open without a sign-in banner.
+        assertNull(spec("opencode").credentialCheck)
     }
 
     @Test

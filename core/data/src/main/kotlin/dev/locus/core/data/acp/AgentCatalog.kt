@@ -369,11 +369,8 @@ object AgentCatalog {
             ),
             signIn = "opencode auth login",
             // Its login asks which provider first, a picker that needs the terminal (packages/cli/src/ui/prompt.ts): no sheet.
-            // `auth list` says "No authenticated integrations" when there are none (packages/cli/src/commands/handlers/auth/list.ts).
-            // Its stored keys are in ~/.local/share/opencode/auth.json (opencode.ai/docs/providers): there, it's signed in without
-            // starting opencode (about 6 s on a phone); otherwise `auth list` decides, as it also counts keys from the environment.
-            credentialCheck = "test -s \"\${XDG_DATA_HOME:-\$HOME/.local/share}/opencode/auth.json\" && exit 0; " +
-                "out=\$(opencode auth list 2>/dev/null) || exit 2; printf '%s' \"\$out\" | grep -q 'No authenticated integrations' && exit 1; exit 0",
+            // No credential check: signing in is optional, as OpenCode's free models work signed out, so a chat
+            // opens straight to its model list instead of stopping at a sign-in banner.
             desktopInstall = "curl -fsSL https://opencode.ai/v2/install | bash",
             desktopSignIn = "opencode auth login",
             prootRisk = true,
