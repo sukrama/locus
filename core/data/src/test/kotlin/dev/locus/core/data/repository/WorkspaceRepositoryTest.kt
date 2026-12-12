@@ -57,7 +57,7 @@ class WorkspaceRepositoryTest {
         val g = TestGraph(backgroundScope)
         val repo = g.workspaceRepository
         g.workspace.resolve("docs").mkdirs()
-        g.workspace.resolve("docs/plan.md").writeText("v1")
+        g.workspace.resolve("docs/plan.md").apply { writeText("v1"); setLastModified(1_000_000) }
 
         repo.delete("docs/plan.md")
         assertFalse(g.workspace.resolve("docs/plan.md").exists())
@@ -172,11 +172,14 @@ class WorkspaceRepositoryTest {
         val g = TestGraph(backgroundScope)
         val repo = g.workspaceRepository
         g.workspace.resolve("docs").mkdirs()
-        g.workspace.resolve("docs/plan.md").writeText("v1")
+        g.workspace.resolve("docs/plan.md").apply { writeText("v1"); setLastModified(1_000_000) }
         g.workspace.resolve("docs/other.md").writeText("v2")
 
+        val before = System.currentTimeMillis()
         assertEquals("docs/roadmap.md", repo.rename("docs/plan.md", "roadmap.md"))
         assertEquals("v1", g.workspace.resolve("docs/roadmap.md").readText())
+        // The rename restarts its age: modified is now, not when it was created.
+        assertTrue(g.workspace.resolve("docs/roadmap.md").lastModified() >= before)
         assertFalse(g.workspace.resolve("docs/plan.md").exists())
         assertEquals("notes", repo.rename("docs", "notes"))
         assertTrue(g.workspace.resolve("notes/roadmap.md").exists())

@@ -49,7 +49,7 @@ data class WorkspaceUiState(
     /** Why the open connected folder can't be listed (its grant was lost, it's gone); null when it can. */
     val folderError: UiText? = null,
     /**
-     * A file or folder waiting for "Delete" to be confirmed, with the choice of Trash or permanent.
+     * A file or folder waiting for "Delete" to be confirmed; deleting is permanent.
      * [PendingDelete.folder] is where a connected folder's file lives on the phone, null in the workspace.
      */
     val confirmingDelete: PendingDelete? = null,
@@ -287,9 +287,9 @@ class WorkspaceViewModel @Inject constructor(
     }
 
     /**
-     * Delete, from a row's menu or the viewer: always asks first, with Trash or permanent as the
-     * choice. A connected folder's file also names where it lives, since deleting it removes it
-     * from the person's own storage (and anything syncing it).
+     * Delete, from a row's menu or the viewer: permanent, so it always asks first. A connected
+     * folder's file also names where it lives, since deleting it removes it from the person's own
+     * storage (and anything syncing it).
      */
     fun requestDelete(path: String) {
         val folder = if (repository.isConnected(path)) {
@@ -301,14 +301,10 @@ class WorkspaceViewModel @Inject constructor(
         _uiState.update { it.copy(confirmingDelete = PendingDelete(path, path.substringAfterLast('/'), folder)) }
     }
 
-    /** Deletes what [requestDelete] asked about: to Trash, or for good when [permanently]. */
-    fun confirmDelete(permanently: Boolean) {
+    /** Deletes what [requestDelete] asked about, permanently. */
+    fun confirmDelete() {
         val pending = _uiState.value.confirmingDelete ?: return
         _uiState.update { it.copy(confirmingDelete = null) }
-        if (!permanently) {
-            delete(pending.path)
-            return
-        }
         launchSafely {
             openedFromOutside = false
             repository.deletePermanently(pending.path)

@@ -224,6 +224,9 @@ class WorkspaceRepository @Inject constructor(
         if (name != from.name && !from.renameTo(to)) {
             fail(EngineText.Res(R.string.data_workspace_rename_failed, from.name), "Could not rename ${from.name}.")
         }
+        // A rename is a change the person just made: its age in the list starts again from now,
+        // the way an edit would. (A connected folder's provider keeps its own timestamps.)
+        if (name != from.name) to.setLastModified(System.currentTimeMillis())
         workspace.relative(to)
     }
 

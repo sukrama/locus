@@ -195,13 +195,12 @@ internal fun RenameRow(
 }
 
 /**
- * "Delete report.pdf?" with the choice the person asked for: Trash by default (restorable, with
- * Undo), or the checkbox on for permanent. A connected folder's file says where it lives, since
- * deleting it removes it from the phone's own storage and anything syncing it.
+ * "Delete report.pdf?" Deleting is permanent, so it always asks first. A connected folder's file
+ * says where it lives, since deleting it removes it from the phone's own storage and anything
+ * syncing it.
  */
 @Composable
-internal fun DeleteConfirmSheet(pending: PendingDelete, onConfirm: (Boolean) -> Unit, onDismiss: () -> Unit) {
-    var permanently by remember(pending.path) { mutableStateOf(false) }
+internal fun DeleteConfirmSheet(pending: PendingDelete, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     dev.locus.core.designsystem.LocusSheet(
         title = stringResource(R.string.workspace_files_delete_title, pending.name),
         onDismiss = onDismiss,
@@ -213,27 +212,14 @@ internal fun DeleteConfirmSheet(pending: PendingDelete, onConfirm: (Boolean) -> 
                 stringResource(R.string.workspace_files_delete_message)
             },
         )
-        Row(
-            Modifier.fillMaxWidth().clickable { permanently = !permanently }.padding(vertical = Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.material3.Checkbox(checked = permanently, onCheckedChange = { permanently = it })
-            Column {
-                Text(
-                    stringResource(R.string.workspace_files_delete_permanently),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (permanently) Locus.colors.critical else MaterialTheme.colorScheme.onSurface,
-                )
-                dev.locus.core.designsystem.SupportingText(stringResource(R.string.workspace_files_delete_permanently_note))
-            }
-        }
+        Spacer(Modifier.height(Spacing.md))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
             androidx.compose.material3.TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.workspace_files_cancel))
             }
             Spacer(Modifier.width(Spacing.sm))
             androidx.compose.material3.Button(
-                onClick = { onConfirm(permanently) },
+                onClick = onConfirm,
                 colors = androidx.compose.material3.ButtonDefaults.buttonColors(
                     containerColor = Locus.colors.critical,
                     contentColor = MaterialTheme.colorScheme.onError,
