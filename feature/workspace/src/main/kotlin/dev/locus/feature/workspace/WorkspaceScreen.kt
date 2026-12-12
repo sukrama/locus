@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import dev.locus.core.designsystem.UiText
 import dev.locus.core.designsystem.asString
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -39,6 +40,12 @@ import dev.locus.feature.workspace.preview.defaultShowsSource
 import dev.locus.feature.workspace.preview.hasSourceToggle
 import dev.locus.feature.workspace.preview.openWith
 import dev.locus.feature.workspace.preview.share
+import dev.locus.feature.workspace.preview.shareFile
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
 import dev.locus.feature.workspace.preview.textDetail
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
@@ -152,6 +159,13 @@ fun WorkspaceRoute(
     var showSource by rememberSaveable(openPath) { mutableStateOf(atLine != null || (state.openFile?.let(::defaultShowsSource) ?: false)) }
     var detail by remember(openPath) { mutableStateOf<String?>(null) }
     var menuOpen by remember(openPath) { mutableStateOf(false) }
+    // The file row whose long-press menu is open, and the one being renamed in place.
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var renamingFor by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.folder) { menuFor = null; renamingFor = null }
+    val haptics = LocalHapticFeedback.current
+    val pathCopiedMessage = stringResource(R.string.workspace_files_path_copied)
+    val nameInvalidMessage = stringResource(R.string.workspace_files_name_invalid)
 
     val heatServices by viewModel.heatServices.collectAsStateWithLifecycle()
     ProvideLocusFeedback(feedback) {
@@ -310,22 +324,85 @@ fun WorkspaceRoute(
                 val count = state.entries.size
                 items(count, key = { state.entries[it].path }) { i ->
                     val entry = state.entries[i]
-                    ListRow(
-                        title = entry.name,
-                        modifier = Modifier.cardSegment(i, count),
-                        onClick = { viewModel.open(entry) },
-                        leading = {
-                            FileTypeIcon(entry.name, entry.isDirectory)
+                    val highlighted = menuFor == entry.path || renamingFor == entry.path
+                    val rowModifier = Modifier.cardSegment(i, count).then(
+                        if (highlighted) {
+                            Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(18.dp))
+                        } else {
+                            Modifier
                         },
-                        meta = {
-                            val modified = relativeTime(entry.modified)
-                            SupportingText(
-                                if (entry.isDirectory) modified else stringResource(R.string.workspace_files_row_meta, Formatter.formatShortFileSize(context, entry.size), modified),
-                                style = LocusType.mono,
-                            )
-                        },
-                        trailing = { if (entry.isDirectory) Icon(LocusIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     )
+                    Box {
+                        if (renamingFor == entry.path) {
+                            RenameRow(
+                                entry = entry,
+                                modifier = rowModifier,
+                                onSave = { typed ->
+                                    val name = typed.trim()
+                                    when {
+                                        name == entry.name -> renamingFor = null
+                                        name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name ->
+                                            feedback.show(nameInvalidMessage, Tone.Caution)
+                                        state.entries.any { it.path != entry.path && it.name == name } ->
+                                            feedback.show(
+                                                UiText.Res(R.string.workspace_files_name_taken, name).asString(context),
+                                                Tone.Caution,
+                                            )
+                                        else -> {
+                                            renamingFor = null
+                                            viewModel.rename(entry.path, name)
+                                        }
+                                    }
+                                },
+                                onCancel = { renamingFor = null },
+                            )
+                        } else {
+                            ListRow(
+                                title = entry.name,
+                                modifier = rowModifier,
+                                onClick = { viewModel.open(entry) },
+                                onLongClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menuFor = entry.path
+                                },
+                                onLongClickLabel = stringResource(R.string.workspace_files_actions),
+                                leading = {
+                                    FileTypeIcon(entry.name, entry.isDirectory)
+                                },
+                                meta = {
+                                    val modified = relativeTime(entry.modified)
+                                    SupportingText(
+                                        if (entry.isDirectory) modified else stringResource(R.string.workspace_files_row_meta, Formatter.formatShortFileSize(context, entry.size), modified),
+                                        style = LocusType.mono,
+                                    )
+                                },
+                                trailing = { if (entry.isDirectory) Icon(LocusIcons.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            )
+                        }
+                        if (menuFor == entry.path) {
+                            FileContextMenu(
+                                entry = entry,
+                                onDismiss = { menuFor = null },
+                                onRename = { renamingFor = entry.path },
+                                onCopyPath = {
+                                    val shown = if (inConnected != null) entry.path else "/workspace/${entry.path}"
+                                    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText(entry.name, shown))
+                                    feedback.show(pathCopiedMessage)
+                                },
+                                onShare = if (entry.isDirectory) {
+                                    null
+                                } else {
+                                    {
+                                        viewModel.shareUri(entry.path) { uri ->
+                                            shareFile(context, entry.name, entry.path, uri, feedback)
+                                        }
+                                    }
+                                },
+                                onDelete = { viewModel.requestDelete(entry.path) },
+                            )
+                        }
+                    }
                 }
             }
         }

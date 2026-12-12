@@ -15,6 +15,14 @@
     <string name="workspace_files_export">Export</string>
     <string name="workspace_files_copy_text">Copy text</string>
     <string name="workspace_files_delete">Delete</string>
+    <string name="workspace_files_rename">Rename</string>
+    <string name="workspace_files_copy_path">Copy path</string>
+    <string name="workspace_files_path_copied">Path copied.</string>
+    <string name="workspace_files_renamed">Renamed to %1$s.</string>
+    <string name="workspace_files_rename_save">Save name</string>
+    <string name="workspace_files_rename_cancel">Cancel rename</string>
+    <string name="workspace_files_name_invalid">That name can\'t be used.</string>
+    <string name="workspace_files_name_taken">%1$s already exists here.</string>
     <string name="workspace_files_terminal">Terminal</string>
     <string name="workspace_files_browser">Browser</string>
     <string name="workspace_files_import">Import files</string>

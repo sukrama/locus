@@ -16,6 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -232,9 +234,12 @@ fun ListRow(
     meta: (@Composable () -> Unit)? = null,
     titleMaxLines: Int = 1,
     enabled: Boolean = true,
-) = ListRow(AnnotatedString(title), modifier, subtitle, onClick, leading, trailing, subtitleMaxLines, meta, titleMaxLines, enabled)
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+) = ListRow(AnnotatedString(title), modifier, subtitle, onClick, leading, trailing, subtitleMaxLines, meta, titleMaxLines, enabled, onLongClick, onLongClickLabel)
 
 /** [ListRow] with a styled title: a command in [InlineCode] ([codeSpans]). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ListRow(
     title: AnnotatedString,
@@ -247,6 +252,8 @@ fun ListRow(
     meta: (@Composable () -> Unit)? = null,
     titleMaxLines: Int = 1,
     enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     Row(
         modifier
@@ -254,6 +261,12 @@ fun ListRow(
             .heightIn(min = Sizes.row)
             .then(
                 when {
+                    onLongClick != null -> Modifier.combinedClickable(
+                        enabled = enabled,
+                        onClick = { onClick?.invoke() },
+                        onLongClick = onLongClick,
+                        onLongClickLabel = onLongClickLabel,
+                    )
                     onClick != null -> Modifier.clickable(enabled = enabled, onClick = onClick)
                     !enabled -> Modifier.semantics { disabled() }
                     else -> Modifier

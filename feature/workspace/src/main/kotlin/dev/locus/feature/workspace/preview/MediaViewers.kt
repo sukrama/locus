@@ -82,17 +82,21 @@ internal fun openWith(context: Context, file: OpenFile, feedback: LocusFeedback)
     }
 }
 
-internal fun share(context: Context, file: OpenFile, feedback: LocusFeedback) {
-    val uri = file.contentUri?.let(Uri::parse) ?: workspaceUri(context, file.path)
-    val send = Intent(Intent.ACTION_SEND).setType(mimeTypeFor(file.name, file.kind))
+internal fun share(context: Context, file: OpenFile, feedback: LocusFeedback) =
+    shareFile(context, file.name, file.path, file.contentUri, feedback)
+
+/** Shares the file at [path] without opening it first; [contentUri] is a connected folder's own address. */
+internal fun shareFile(context: Context, name: String, path: String, contentUri: String?, feedback: LocusFeedback) {
+    val uri = contentUri?.let(Uri::parse) ?: workspaceUri(context, path)
+    val send = Intent(Intent.ACTION_SEND).setType(mimeTypeFor(name))
         .putExtra(Intent.EXTRA_STREAM, uri)
         // ClipData carries the read grant through the chooser to the target app.
-        .also { it.clipData = ClipData.newRawUri(file.name, uri) }
+        .also { it.clipData = ClipData.newRawUri(name, uri) }
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(Intent.createChooser(send, null))
     } catch (_: ActivityNotFoundException) {
-        feedback.show(UiText.Res(R.string.workspace_preview_no_app_share, file.name).asString(context), Tone.Caution)
+        feedback.show(UiText.Res(R.string.workspace_preview_no_app_share, name).asString(context), Tone.Caution)
     }
 }
 

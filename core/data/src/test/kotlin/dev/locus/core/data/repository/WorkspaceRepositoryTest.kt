@@ -166,4 +166,24 @@ class WorkspaceRepositoryTest {
         // Nothing was copied.
         assertFalse(g.workspace.base.resolve("inbox/data.csv").exists())
     }
+
+    @Test
+    fun `rename moves a file or folder within its folder and refuses a taken or unusable name`() = runTest {
+        val g = TestGraph(backgroundScope)
+        val repo = g.workspaceRepository
+        g.workspace.resolve("docs").mkdirs()
+        g.workspace.resolve("docs/plan.md").writeText("v1")
+        g.workspace.resolve("docs/other.md").writeText("v2")
+
+        assertEquals("docs/roadmap.md", repo.rename("docs/plan.md", "roadmap.md"))
+        assertEquals("v1", g.workspace.resolve("docs/roadmap.md").readText())
+        assertFalse(g.workspace.resolve("docs/plan.md").exists())
+        assertEquals("notes", repo.rename("docs", "notes"))
+        assertTrue(g.workspace.resolve("notes/roadmap.md").exists())
+
+        assertFailsWith<Exception> { repo.rename("notes/roadmap.md", "other.md") }
+        assertFailsWith<Exception> { repo.rename("notes/roadmap.md", "../escape.md") }
+        assertFailsWith<Exception> { repo.rename("notes/roadmap.md", "  ") }
+        assertEquals("v1", g.workspace.resolve("notes/roadmap.md").readText())
+    }
 }

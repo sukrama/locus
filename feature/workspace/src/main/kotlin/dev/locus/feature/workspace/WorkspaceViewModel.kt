@@ -316,6 +316,18 @@ class WorkspaceViewModel @Inject constructor(
         refresh()
     }
 
+    /** Renames [path] within its folder; the list re-reads so the row lands in its new place. */
+    fun rename(path: String, newName: String) = launchSafely {
+        val renamed = repository.rename(path, newName)
+        _uiState.update { it.copy(message = UiText.Res(R.string.workspace_files_renamed, renamed.substringAfterLast('/'))) }
+        refresh()
+    }
+
+    /** The connected folder's own address for [path] (null in the workspace), handed to [onReady] for Share. */
+    fun shareUri(path: String, onReady: (String?) -> Unit) = launchSafely {
+        onReady(repository.shareUri(path))
+    }
+
     fun restore(id: String) = launchSafely {
         val path = repository.restore(id)
         _uiState.update { it.copy(message = UiText.Res(R.string.workspace_files_restored, path), undoTrashId = null) }

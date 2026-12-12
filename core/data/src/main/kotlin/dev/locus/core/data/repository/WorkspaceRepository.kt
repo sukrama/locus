@@ -201,6 +201,38 @@ class WorkspaceRepository @Inject constructor(
         workspace.trash(workspace.resolve(path), TrashEntry.Reason.DELETED)
     }
 
+    /**
+     * Renames the file or folder at [path] within its folder to [newName]; returns the new path.
+     * Refuses a name that isn't a plain file name, and one already taken there.
+     */
+    suspend fun rename(path: String, newName: String): String = withContext(io) {
+        val name = newName.trim()
+        if (name.isEmpty() || name == "." || name == ".." || '/' in name || '\\' in name || '\u0000' in name) {
+            fail(EngineText.Res(R.string.data_workspace_name_invalid), "That name can't be used.")
+        }
+        val c = workspace.connected
+        c?.target(path)?.let { t ->
+            if (name != t.name && c.stat(t.parent!!.child(name), fresh = true) != null) {
+                fail(EngineText.Res(R.string.data_workspace_name_taken, name), "$name already exists here.")
+            }
+            return@withContext c.rename(t, name).path
+        }
+        val from = workspace.resolve(path)
+        if (!from.exists()) fail(EngineText.Res(R.string.data_workspace_gone, from.name), "${from.name} isn't there any more.")
+        val to = File(from.parentFile, name)
+        if (to.exists() && name != from.name) fail(EngineText.Res(R.string.data_workspace_name_taken, name), "$name already exists here.")
+        if (name != from.name && !from.renameTo(to)) {
+            fail(EngineText.Res(R.string.data_workspace_rename_failed, from.name), "Could not rename ${from.name}.")
+        }
+        workspace.relative(to)
+    }
+
+    /** The provider's own address for a connected folder's file, for Share; null in the workspace. */
+    suspend fun shareUri(path: String): String? = withContext(io) {
+        val c = workspace.connected ?: return@withContext null
+        c.target(path)?.let { c.uriOf(it) }
+    }
+
     /** Whether [path] is in a connected folder rather than the workspace. */
     fun isConnected(path: String): Boolean = workspace.connected?.claims(path) == true
 
