@@ -1,6 +1,7 @@
 package dev.locus.feature.workspace.terminal
 
 import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalResources
 import dev.locus.core.designsystem.asString
 import androidx.compose.ui.res.stringResource
@@ -112,6 +114,12 @@ fun TerminalRoute(
         } else {
             viewModel.openIfNone()
         }
+    }
+    // Closing the last tab (Enter on a finished shell, or the menu) removes the terminal view
+    // that held focus, but the keyboard it raised stays up over the empty state unless hidden.
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(tabs.isEmpty()) {
+        if (tabs.isEmpty()) keyboard?.hide()
     }
     val resources = LocalResources.current
     LaunchedEffect(message) {
@@ -307,6 +315,11 @@ private fun TerminalPane(
         }
         onDispose {
             viewModel.sessions.onScreenUpdated = null
+            // The view raised the keyboard; removing it does not lower it.
+            client.view?.let { view ->
+                view.context.getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(view.windowToken, 0)
+            }
             client.view = null
         }
     }
