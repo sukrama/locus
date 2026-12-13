@@ -49,9 +49,12 @@ val fetchNativeSources = tasks.register<Exec>("fetchNativeSources") {
     description = "Downloads the pinned Capstone and Keystone sources for liblocusnative.so."
     workingDir = rootDir
     commandLine("bash", "tools/fetch-native-sources.sh")
-    onlyIf {
-        !file(".native-src/capstone/.locus-pinned").exists() ||
-            !file(".native-src/keystone/.locus-pinned").exists()
-    }
+    // Declared outputs instead of an onlyIf closure: the build runs with the
+    // configuration cache, which cannot serialize script-object references.
+    inputs.file(rootDir.resolve("tools/fetch-native-sources.sh"))
+    outputs.files(
+        layout.projectDirectory.file(".native-src/capstone/.locus-pinned"),
+        layout.projectDirectory.file(".native-src/keystone/.locus-pinned"),
+    )
 }
 tasks.named("preBuild") { dependsOn(fetchNativeSources) }
