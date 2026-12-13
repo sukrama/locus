@@ -1,7 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
-import ZipEntry
-import ZipInputStream
-import ZipOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import com.android.build.api.variant.FilterConfiguration
 
 plugins {
