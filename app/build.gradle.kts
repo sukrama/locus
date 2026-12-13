@@ -317,7 +317,7 @@ abstract class StripFrameworkStubs : TransformAction<TransformParameters.None> {
 
     override fun transform(outputs: TransformOutputs) {
         val input = inputArtifact.get().asFile
-        val output = outputs.file(input.name)
+        val output = outputs.file(input.nameWithoutExtension + "-" + input.absolutePath.hashCode().toUInt().toString(16) + ".jar")
         ZipInputStream(input.inputStream().buffered()).use { zip ->
             ZipOutputStream(output.outputStream().buffered()).use { out ->
                 var entry = zip.nextEntry
