@@ -130,7 +130,7 @@ internal fun SkillsTab(
                 library.skills.forEachIndexed { i, skill ->
                     if (i > 0) GroupDivider(inset = Insets.iconRow)
                     val replacesActive = skill.draft && library.skills.any { !it.draft && it.name == skill.name }
-                    SkillRow(skill, replacesActive, if (replacesActive) library.skillUpdates[skill.name] else null, viewModel)
+                    SkillRow(skill, replacesActive, library.skills.count { it.draft }, if (replacesActive) library.skillUpdates[skill.name] else null, viewModel)
                 }
                 if (library.skills.isNotEmpty()) GroupDivider(inset = Insets.iconRow)
                 AddRow(stringResource(R.string.library_skills_import), LocusIcons.Import) { importing = true }
@@ -165,7 +165,7 @@ internal fun SkillsTab(
 private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip")
 
 @Composable
-private fun SkillRow(skill: AgentHome.Skill, replacesActive: Boolean, update: SkillManifestDiff?, viewModel: LibraryViewModel) {
+private fun SkillRow(skill: AgentHome.Skill, replacesActive: Boolean, draftCount: Int, update: SkillManifestDiff?, viewModel: LibraryViewModel) {
     val source = skill.source
     var confirmRemove by remember { mutableStateOf(false) }
     var confirmGrown by remember { mutableStateOf(false) }
@@ -213,7 +213,8 @@ private fun SkillRow(skill: AgentHome.Skill, replacesActive: Boolean, update: Sk
             else -> Tone.Neutral
         },
         meta = skill.manifest.version?.let { "v${it.removePrefix("v")}" },
-        startExpanded = skill.draft,
+        // A lone draft opens for review; a collection import would bury the list under open rows.
+        startExpanded = skill.draft && draftCount == 1,
     ) {
         if (skill.changedOutside) ChangedOutsideBanner(stringResource(R.string.library_kind_skill), approvedActive = replacesActive)
         SupportingText(manifestLine(skill))
