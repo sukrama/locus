@@ -65,7 +65,7 @@ jobs:
           LOCUS_KEYSTORE_PASSWORD: ${{ secrets.LOCUS_KEYSTORE_PASSWORD }}
           LOCUS_KEY_ALIAS: ${{ secrets.LOCUS_KEY_ALIAS }}
         run: |
-          ./gradlew :app:assembleRelease -Plocus.abi=arm64-v8a
+          ./gradlew :app:assembleRelease -Plocus.abi=arm64-v8a -Dorg.gradle.jvmargs="-Xmx6g -XX:+UseParallelGC -Dfile.encoding=UTF-8" --parallel --build-cache --configuration-cache
           mkdir -p dist
           cp app/build/outputs/apk/release/app-arm64-v8a-release.apk \
             "dist/locus-fork-${GITHUB_SHA::7}-arm64-v8a.apk"
@@ -75,6 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: locus-fork-release-arm64-v8a
+          compression-level: 0
           path: dist/
           if-no-files-found: error
           retention-days: 30
