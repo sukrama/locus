@@ -1,10 +1,11 @@
 package dev.locus.core.model
 
 /**
- * The APK inspection tools (docs/design/apk-tools.md): open an Android app package (APK) from the
- * workspace and read its manifest, entries, resources and dex code. All are discovery-only, so
- * chats made before them keep their tool lists and cached prefixes. Phases 1 and 2 are read-only;
- * the edit and native tools join this object as their phases land.
+ * The APK tools (docs/design/apk-tools.md): open an Android app package (APK) from the workspace,
+ * read its manifest, entries, resources and dex code, and edit it into a new signed APK. All are
+ * discovery-only, so chats made before them keep their tool lists and cached prefixes. The read
+ * tools never change the file; the edit tools work on a copy and ask before they act. The native
+ * tools join this object as their phase lands.
  */
 object ApkTools {
     /** Opens an APK file in the workspace and starts a session over it. */
@@ -37,14 +38,38 @@ object ApkTools {
     /** Where a resource is referenced: binary XML, other resources, and dex code. */
     const val RESOURCE_XREF = "apk_resource_xref"
 
+    /** Starts an edit session over a copy of an APK; the original is never changed. */
+    const val EDIT_OPEN = "apk_edit_open"
+
+    /** Edits a text entry or a binary XML entry (manifest, compiled res XML) in the edit session. */
+    const val EDIT_TEXT = "apk_edit_text"
+
+    /** Changes one resource's value in the edit session. */
+    const val EDIT_RESOURCE = "apk_edit_resource"
+
+    /** Patches raw bytes of one entry in the edit session, with an expected-bytes guard. */
+    const val PATCH_BYTES = "apk_patch_bytes"
+
+    /** Validates the pending edits before building. */
+    const val EDIT_CHECK = "apk_edit_check"
+
+    /** Repacks, aligns and signs the edited APK to a new file in the workspace. */
+    const val BUILD = "apk_build"
+
     /** Returns the next page of a paged APK tool result. */
     const val CONTINUE = "apk_continue"
 
     /** Closes the open APK session. */
     const val CLOSE = "apk_close"
 
-    val ALL: Set<String> = setOf(
+    /** The tools that only look: risk READ, capability READ, skill permission files.read. */
+    val READ_TOOLS: Set<String> = setOf(
         OPEN, LIST_AVAILABLE, LIST, SEARCH, READ_TEXT, READ_BYTES, RESOURCE_READ,
         DEX_OUTLINE_CLASS, DEX_XREF, RESOURCE_XREF, CONTINUE, CLOSE,
     )
+
+    /** The tools that change an APK copy or write a new APK: risk WRITE, capability LOCAL. */
+    val EDIT_TOOLS: Set<String> = setOf(EDIT_OPEN, EDIT_TEXT, EDIT_RESOURCE, PATCH_BYTES, EDIT_CHECK, BUILD)
+
+    val ALL: Set<String> = READ_TOOLS + EDIT_TOOLS
 }

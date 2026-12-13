@@ -33,10 +33,12 @@ markdownRenderer = "0.46.0"
 latex = "1.6.3"
 jsoup = "1.23.2"
 angusMail = "2.0.5"
-# APK inspection (docs/design/apk-tools.md): ARSCLib reads the binary manifest and resource table,
-# dexlib2 reads dex files. Both are pure Java 8 with no Android APIs; checked 2026-12-13.
+# APK tools (docs/design/apk-tools.md): ARSCLib reads/writes the binary manifest and resource table,
+# dexlib2 reads dex files, apksig signs and verifies rebuilt APKs (same version as the AGP above).
+# All pure Java 8 with no Android APIs and no transitive dependencies for apksig; checked 2026-12-13.
 arsclib = "1.4.0"
 dexlib2 = "3.0.9"
+apksig = "9.5.3"
 greenmail = "2.1.15"
 webkit = "1.18.0"
 mcp = "0.16.0"
@@ -140,6 +142,7 @@ androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "w
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 arsclib = { group = "io.github.reandroid", name = "ARSCLib", version.ref = "arsclib" }
 dexlib2 = { group = "com.android.tools.smali", name = "smali-dexlib2", version.ref = "dexlib2" }
+apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "apksig" }
 angus-mail = { group = "org.eclipse.angus", name = "jakarta.mail", version.ref = "angusMail" }
 greenmail = { group = "com.icegreen", name = "greenmail", version.ref = "greenmail" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

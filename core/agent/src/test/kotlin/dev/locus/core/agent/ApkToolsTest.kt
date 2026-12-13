@@ -69,7 +69,15 @@ class ApkToolsTest {
             }
             entry("AndroidManifest.xml", "<manifest package=\"com.example.sample\"/>".toByteArray())
             entry("assets/config.json", "{\"api\":\"https://api.example.com\",\"login\":true}".toByteArray())
-            entry("lib/arm64-v8a/libsample.so", byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1, 0))
+            // Stored, like a native library in an extractNativeLibs=false APK, so alignment is testable.
+            val so = byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1, 0)
+            val soEntry = ZipEntry("lib/arm64-v8a/libsample.so").apply {
+                method = ZipEntry.STORED
+                size = so.size.toLong()
+                compressedSize = so.size.toLong()
+                crc = java.util.zip.CRC32().apply { update(so) }.value
+            }
+            zip.putNextEntry(soEntry); zip.write(so); zip.closeEntry()
             entry("classes.dex", "dex\n038\u0000not-a-real-dex".toByteArray())
             repeat(extraEntries) { entry("assets/file-%04d.txt".format(it), "entry $it".toByteArray()) }
         }
@@ -265,18 +273,109 @@ class ApkToolsTest {
     }
 
     @Test
-    fun `reads, allowed by default, classified, and found on demand only`() = runTest {
+    fun `edit, check and build a signed APK without touching the original`() = runTest {
+        val originalBytes = File(ws.base, "sample.apk").readBytes()
+
+        val opened = run(ApkTools.EDIT_OPEN, "path" to "sample.apk")
+        assertFalse(opened.isError, opened.content)
+        assertTrue("Edit session edit-" in opened.content, opened.content)
+        assertTrue("original file is never changed" in opened.content, opened.content)
+
+        val edited = run(
+            ApkTools.EDIT_TEXT, "entry" to "assets/config.json",
+            "find" to "api.example.com", "replace" to "api.example.org",
+        )
+        assertFalse(edited.isError, edited.content)
+        assertTrue("1 occurrence(s)" in edited.content, edited.content)
+        assertTrue("+ {\"api\":\"https://api.example.org\"" in edited.content, edited.content)
+
+        val noFind = run(ApkTools.EDIT_TEXT, "entry" to "assets/config.json", "find" to "nope", "replace" to "x")
+        assertTrue(noFind.isError && "does not occur" in noFind.content, noFind.content)
+
+        val patched = run(
+            ApkTools.PATCH_BYTES, "entry" to "lib/arm64-v8a/libsample.so",
+            "offset" to 4, "hex" to "03", "expected_hex" to "02",
+        )
+        assertFalse(patched.isError, patched.content)
+        assertTrue("02 -> 03" in patched.content, patched.content)
+
+        val guard = run(
+            ApkTools.PATCH_BYTES, "entry" to "lib/arm64-v8a/libsample.so",
+            "offset" to 4, "hex" to "09", "expected_hex" to "02",
+        )
+        assertTrue(guard.isError && "not the expected" in guard.content, guard.content)
+
+        val noTable = run(ApkTools.EDIT_RESOURCE, "reference" to "@string/app_name", "value" to "Edited")
+        assertTrue(noTable.isError && "no resources.arsc" in noTable.content, noTable.content)
+
+        val check = run(ApkTools.EDIT_CHECK)
+        assertFalse(check.isError, check.content)
+        assertTrue("Edit check OK" in check.content, check.content)
+
+        val built = run(ApkTools.BUILD)
+        assertFalse(built.isError, built.content)
+        assertTrue("Built sample-edited.apk" in built.content, built.content)
+        assertTrue("verified by apksig" in built.content, built.content)
+        assertTrue(File(ws.base, "sample-edited.apk").isFile)
+        assertTrue(originalBytes.contentEquals(File(ws.base, "sample.apk").readBytes()))
+
+        // The stored native library is page-aligned in the built APK.
+        val out = File(ws.base, "sample-edited.apk").readBytes()
+        assertEquals(0L, storedDataOffset(out, "lib/arm64-v8a/libsample.so") % (16 * 1024))
+
+        // Building over the source or an existing output is refused.
+        val overSource = run(ApkTools.BUILD, "output" to "sample.apk")
+        assertTrue(overSource.isError && "never overwritten" in overSource.content, overSource.content)
+        val overOutput = run(ApkTools.BUILD)
+        assertTrue(overOutput.isError && "already exists" in overOutput.content, overOutput.content)
+
+        // The edits are in the built APK, readable through the phase 1 tools.
+        run(ApkTools.OPEN, "path" to "sample-edited.apk")
+        val config = run(ApkTools.READ_TEXT, "entry" to "assets/config.json")
+        assertTrue("api.example.org" in config.content, config.content)
+        val soBytes = run(ApkTools.READ_BYTES, "entry" to "lib/arm64-v8a/libsample.so", "offset" to 0, "length" to 8)
+        assertTrue("7f 45 4c 46 03" in soBytes.content, soBytes.content)
+    }
+
+    /** Data offset of a stored entry, walking local file headers. */
+    private fun storedDataOffset(apk: ByteArray, name: String): Long {
+        var pos = 0
+        while (pos + 30 <= apk.size) {
+            if (!(apk[pos] == 0x50.toByte() && apk[pos + 1] == 0x4b.toByte() &&
+                    apk[pos + 2] == 0x03.toByte() && apk[pos + 3] == 0x04.toByte())
+            ) break
+            fun u16(o: Int) = (apk[o].toInt() and 0xFF) or ((apk[o + 1].toInt() and 0xFF) shl 8)
+            fun u32(o: Int) = (0..3).fold(0L) { acc, i -> acc or ((apk[o + i].toLong() and 0xFF) shl (8 * i)) }
+            val nameLen = u16(pos + 26)
+            val extraLen = u16(pos + 28)
+            val entryName = String(apk, pos + 30, nameLen, Charsets.UTF_8)
+            val dataStart = pos + 30 + nameLen + extraLen
+            if (entryName == name) return dataStart.toLong()
+            pos = (dataStart + u32(pos + 18)).toInt()
+        }
+        error("entry $name not found")
+    }
+
+    @Test
+    fun `reads allowed by default, edits ask, classified, and found on demand only`() = runTest {
         assertEquals(ApkTools.ALL, tools.keys)
         for (tool in tools.values) {
-            assertEquals(ToolRisk.READ, tool.risk, tool.spec.name)
-            assertEquals(ToolPolicy.ALLOW, tool.defaultPolicy, tool.spec.name)
-            assertTrue(tool.isObservation(JsonObject(emptyMap())), tool.spec.name)
-            assertEquals(ToolCapability.READ, ToolCapability.of(tool.spec.name), tool.spec.name)
+            if (tool.spec.name in ApkTools.EDIT_TOOLS) {
+                assertEquals(ToolRisk.WRITE, tool.risk, tool.spec.name)
+                assertEquals(ToolPolicy.ASK, tool.defaultPolicy, tool.spec.name)
+                assertFalse(tool.isObservation(JsonObject(emptyMap())), tool.spec.name)
+                assertEquals(ToolCapability.LOCAL, ToolCapability.of(tool.spec.name), tool.spec.name)
+            } else {
+                assertEquals(ToolRisk.READ, tool.risk, tool.spec.name)
+                assertEquals(ToolPolicy.ALLOW, tool.defaultPolicy, tool.spec.name)
+                assertTrue(tool.isObservation(JsonObject(emptyMap())), tool.spec.name)
+                assertEquals(ToolCapability.READ, ToolCapability.of(tool.spec.name), tool.spec.name)
+            }
             assertTrue(tool.spec.name in ToolDiscovery.DISCOVERY_ONLY, tool.spec.name)
             assertFalse(tool.spec.name in ToolDiscovery.CORE_V1, tool.spec.name)
             assertFalse(tool.spec.name in ToolDiscovery.CORE_V2, tool.spec.name)
         }
         // find_tools names the APK group so the model can discover the tools.
-        assertTrue("APK inspection" in ToolDiscovery.categories(ApkTools.ALL), ToolDiscovery.categories(ApkTools.ALL))
+        assertTrue("APK inspection and editing" in ToolDiscovery.categories(ApkTools.ALL), ToolDiscovery.categories(ApkTools.ALL))
     }
 }

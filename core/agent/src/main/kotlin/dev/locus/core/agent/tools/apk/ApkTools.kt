@@ -16,13 +16,14 @@ import kotlinx.serialization.json.JsonObject
 import java.io.File
 
 /**
- * The APK inspection tools (docs/design/apk-tools.md): read an Android app package (APK) from the
- * workspace — its manifest, entries, resources and dex code — without installing it. Phases 1 and 2
- * are read-only, so every tool is a [ToolRisk.READ] observation allowed by default. Found on
- * demand: they are in [dev.locus.core.agent.ToolDiscovery.DISCOVERY_ONLY].
+ * The APK tools (docs/design/apk-tools.md): read an Android app package (APK) from the workspace —
+ * its manifest, entries, resources and dex code — without installing it, and edit a copy into a
+ * new signed APK. The twelve read tools are [ToolRisk.READ] observations allowed by default; the
+ * six edit tools are [ToolRisk.WRITE] and ask before they act, and the original APK is never
+ * overwritten. Found on demand: they are in [dev.locus.core.agent.ToolDiscovery.DISCOVERY_ONLY].
  *
- * One [ApkSessions] is shared by the twelve tools: apk_open starts a session the others name, and
- * long results page through apk_continue instead of flooding the context.
+ * One [ApkSessions] is shared by the tools: apk_open starts a read session, apk_edit_open an edit
+ * session, and long results page through apk_continue instead of flooding the context.
  */
 fun apkTools(ws: Workspace): List<Tool> {
     val sessions = ApkSessions()
@@ -31,14 +32,18 @@ fun apkTools(ws: Workspace): List<Tool> {
         ApkReadText(sessions), ApkReadBytes(sessions), ApkResourceRead(sessions),
         ApkDexOutlineClass(sessions), ApkDexXref(sessions), ApkResourceXref(sessions),
         ApkContinue(sessions), ApkClose(sessions),
+        ApkEditOpen(ws, sessions), ApkEditText(sessions), ApkEditResource(sessions),
+        ApkPatchBytes(sessions), ApkEditCheck(sessions), ApkBuild(ws, sessions),
     )
 }
 
 /** Open sessions and pending result pages, keyed by the ids handed to the model. */
 internal class ApkSessions {
     private val sessions = LinkedHashMap<String, ApkSession>()
+    private val editSessions = LinkedHashMap<String, ApkEditSession>()
     private val pages = LinkedHashMap<String, List<String>>()
     private var nextSession = 1
+    private var nextEditSession = 1
     private var nextPage = 1
 
     @Synchronized
@@ -62,6 +67,30 @@ internal class ApkSessions {
         }
         return sessions[id] ?: throw ToolException(
             "No open APK session '$id'. Open sessions: ${sessions.keys.joinToString().ifEmpty { "none" }}. Call apk_open first.",
+        )
+    }
+
+    @Synchronized
+    fun openEdit(displayPath: String, file: File): ApkEditSession {
+        editSessions.values.filter { it.displayPath == displayPath }.forEach { it.close(); editSessions.remove(it.id) }
+        if (editSessions.size >= MAX_SESSIONS) {
+            val oldest = editSessions.values.first()
+            oldest.close(); editSessions.remove(oldest.id)
+        }
+        val id = "edit-${nextEditSession++}"
+        val session = ApkEditSession(id, displayPath, file, ApkSession(id, displayPath, file))
+        editSessions[id] = session
+        return session
+    }
+
+    @Synchronized
+    fun editSession(id: String?): ApkEditSession {
+        if (id.isNullOrBlank()) {
+            return editSessions.values.lastOrNull()
+                ?: throw ToolException("No APK edit session is open. Call apk_edit_open with a workspace path first.")
+        }
+        return editSessions[id] ?: throw ToolException(
+            "No open APK edit session '$id'. Open edit sessions: ${editSessions.keys.joinToString().ifEmpty { "none" }}. Call apk_edit_open first.",
         )
     }
 
@@ -418,4 +447,163 @@ private class ApkClose(sessions: ApkSessions) : ApkTool(sessions) {
 
     override suspend fun execute(args: JsonObject): ToolResult =
         withContext(Dispatchers.IO) { ToolResult(sessions.close(args.str("session"))) }
+}
+
+/** The phase 3 edit tools: they change a copy of an APK, so they ask before they act. */
+private abstract class ApkEditTool(sessions: ApkSessions) : ApkTool(sessions) {
+    override val risk = ToolRisk.WRITE
+    override val runsAlone = true
+}
+
+private class ApkEditOpen(private val ws: Workspace, sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.EDIT_OPEN,
+        "Start editing an Android app package (APK) from the workspace. Edits accumulate on a copy; the original " +
+            "file is never changed. Then apk_edit_text (manifest and other binary XML, plain text entries), " +
+            "apk_edit_resource (resource values), apk_patch_bytes (raw bytes), apk_edit_check to validate, and " +
+            "apk_build to write a new aligned, signed APK. Inspect first with apk_open and the read tools.",
+        ObjectSchema().string("path", "Workspace path of the .apk file to edit, such as \"downloads/app.apk\".").build(),
+    )
+
+    override fun describe(args: JsonObject) = "Start editing APK ${args.str("path") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val path = arg(args, "path")
+        return result {
+            val file = ws.resolve(path)
+            if (!file.isFile) {
+                throw ToolException("No file '$path' in the workspace. apk_list_available_apks lists the APKs there.")
+            }
+            sessions.openEdit(ws.relative(file), file).summary()
+        }
+    }
+}
+
+private class ApkEditText(sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.EDIT_TEXT,
+        "Edit one entry of the APK being edited by find/replace. Plain text entries: substring replacement with a " +
+            "line diff. Binary XML (AndroidManifest.xml, compiled res XML): string attribute values and text nodes " +
+            "are edited and re-encoded; a reference attribute can be retargeted by giving find as the exact " +
+            "reference (@string/app_name) and replace as another reference. A label pointing at a string resource " +
+            "is changed with apk_edit_resource instead. Read the entry first with apk_read_text.",
+        ObjectSchema()
+            .string("entry", "Entry name inside the APK, such as \"AndroidManifest.xml\" or \"assets/config.json\".")
+            .string("find", "Exact text to find, as apk_read_text shows it.")
+            .string("replace", "Replacement text.")
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) =
+        "Edit ${args.str("entry") ?: "entry"} in APK: \"${args.str("find") ?: "…"}\" -> \"${args.str("replace") ?: "…"}\""
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val entry = arg(args, "entry")
+        val find = args.str("find") ?: throw ToolException("Missing 'find'.")
+        val replace = args.str("replace") ?: throw ToolException("Missing 'replace'.")
+        return result { sessions.editSession(args.str("session")).editText(entry, find, replace) }
+    }
+}
+
+private class ApkEditResource(sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.EDIT_RESOURCE,
+        "Change one resource's value in the APK being edited, by reference (@string/app_name, @color/primary, " +
+            "@bool/feature_on, @integer/max) or hex id. The new value follows the resource's existing type: text " +
+            "for strings, true/false for booleans, a number for integers and floats, #RRGGBB/#AARRGGBB for " +
+            "colours, @type/name for references. Applies to every configuration unless config narrows it " +
+            "(such as \"en\" or \"night\"). Read current values with apk_resource_read first.",
+        ObjectSchema()
+            .string("reference", "Resource reference such as \"@string/app_name\" or a hex id such as \"0x7f0f0114\".")
+            .string("value", "New value, in the resource's own type as described above.")
+            .string("config", "Only configurations whose name contains this, such as \"en\". Omit for all.", required = false)
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) =
+        "Edit APK resource ${args.str("reference") ?: "…"} to \"${args.str("value") ?: "…"}\""
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val reference = arg(args, "reference")
+        val value = args.str("value") ?: throw ToolException("Missing 'value'.")
+        return result { sessions.editSession(args.str("session")).editResource(reference, value, args.str("config")) }
+    }
+}
+
+private class ApkPatchBytes(sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.PATCH_BYTES,
+        "Patch raw bytes of one entry of the APK being edited (a dex file, a native library, any entry) at an " +
+            "offset, replacing the same number of bytes. Give hex as \"1f2003d5\" (ARM64 ret). expected_hex, when " +
+            "given, must match the bytes currently there or nothing is patched — use it as a guard. Read the " +
+            "current bytes with apk_read_bytes first. Patched dex headers get fresh checksums at build.",
+        ObjectSchema()
+            .string("entry", "Entry name inside the APK, such as \"classes.dex\" or \"lib/arm64-v8a/libfoo.so\".")
+            .integer("offset", "First byte to replace, 0-based.")
+            .string("hex", "Replacement bytes as hex, such as \"1f2003d5\".")
+            .string("expected_hex", "Bytes expected at offset now, as hex; the patch refuses if they differ.", required = false)
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) =
+        "Patch ${args.str("entry") ?: "entry"} in APK at offset ${args.int("offset") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val entry = arg(args, "entry")
+        val offset = args.int("offset") ?: throw ToolException("Missing 'offset'.")
+        val hex = arg(args, "hex")
+        return result {
+            sessions.editSession(args.str("session")).patchBytes(entry, offset.toLong(), hex, args.str("expected_hex"))
+        }
+    }
+}
+
+private class ApkEditCheck(sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.EDIT_CHECK,
+        "Validate the pending APK edits before building: re-encodes and re-parses the edited manifest, binary XML, " +
+            "resource table and dex files, and reports problems. Run it before apk_build; apk_build refuses when " +
+            "the check fails.",
+        ObjectSchema()
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "Check APK edits"
+
+    override suspend fun execute(args: JsonObject): ToolResult =
+        result { sessions.editSession(args.str("session")).check() }
+}
+
+private class ApkBuild(private val ws: Workspace, sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.BUILD,
+        "Build the edited APK: repack with the pending edits, align stored entries (native libraries page-aligned), " +
+            "sign v1/v2/v3 with the Locus signing key, verify the signature, and re-open the result. Writes a new " +
+            "APK in the workspace; the original is never overwritten and an existing output is refused. The " +
+            "signature differs from the original, so the built APK installs only after uninstalling the original " +
+            "(or beside it if the package name was changed).",
+        ObjectSchema()
+            .string("output", "Workspace path for the new APK, such as \"app-edited.apk\". Default: the source name with -edited before .apk.", required = false)
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "Build signed APK ${args.str("output") ?: "(default name)"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult = result {
+        val session = sessions.editSession(args.str("session"))
+        val outputPath = args.str("output")?.takeIf { it.isNotBlank() }
+            ?: session.displayPath.removeSuffix(".apk").removeSuffix(".APK") + "-edited.apk"
+        if (!outputPath.endsWith(".apk", ignoreCase = true)) {
+            throw ToolException("Output '$outputPath' should end in .apk.")
+        }
+        val output = ws.resolve(outputPath)
+        // The signing key lives beside the workspace in app-private storage, never inside it.
+        val keyDir = File(ws.base.parentFile ?: ws.base, ".locus-apk-signing")
+        session.build(output, ws.relative(output), keyDir)
+    }
 }
