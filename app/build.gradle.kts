@@ -1,4 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
+import ZipEntry
+import ZipInputStream
+import ZipOutputStream
 import com.android.build.api.variant.FilterConfiguration
 
 plugins {
@@ -315,12 +318,12 @@ abstract class StripFrameworkStubs : TransformAction<TransformParameters.None> {
     override fun transform(outputs: TransformOutputs) {
         val input = inputArtifact.get().asFile
         val output = outputs.file(input.name)
-        java.util.zip.ZipInputStream(input.inputStream().buffered()).use { zip ->
-            java.util.zip.ZipOutputStream(output.outputStream().buffered()).use { out ->
+        ZipInputStream(input.inputStream().buffered()).use { zip ->
+            ZipOutputStream(output.outputStream().buffered()).use { out ->
                 var entry = zip.nextEntry
                 while (entry != null) {
                     if (!entry.name.startsWith("android/") && !entry.name.startsWith("org/xmlpull/")) {
-                        out.putNextEntry(java.util.zip.ZipEntry(entry.name))
+                        out.putNextEntry(ZipEntry(entry.name))
                         zip.copyTo(out)
                         out.closeEntry()
                     }
