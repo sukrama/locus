@@ -22,12 +22,20 @@ import java.io.FileNotFoundException
 internal class WorkspaceDocuments(private val workspace: Workspace) {
 
     fun fileFor(documentId: String): File {
-        val file = runCatching { workspace.resolve(if (documentId == ROOT_DOC) "." else documentId) }.getOrNull()
+        // Child ids are "root/<relative path>" so clients that build a child id by appending a
+        // name to its parent's id (root + "/" + name) land on a real document. Bare relative
+        // paths from older grants still resolve.
+        val relative = when {
+            documentId == ROOT_DOC -> "."
+            documentId.startsWith("$ROOT_DOC/") -> documentId.removePrefix("$ROOT_DOC/")
+            else -> documentId
+        }
+        val file = runCatching { workspace.resolve(relative) }.getOrNull()
         if (file == null || !file.exists()) throw FileNotFoundException(documentId)
         return file
     }
 
-    fun idFor(file: File): String = workspace.relative(file).let { if (it == ".") ROOT_DOC else it }
+    fun idFor(file: File): String = workspace.relative(file).let { if (it == ".") ROOT_DOC else "$ROOT_DOC/$it" }
 
     /** Whether [documentId] is [parentDocumentId] or inside it, comparing the real (canonical) files. */
     fun isChild(parentDocumentId: String, documentId: String): Boolean {

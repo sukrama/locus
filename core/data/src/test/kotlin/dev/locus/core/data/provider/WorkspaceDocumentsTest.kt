@@ -93,6 +93,9 @@ class WorkspaceDocumentsTest {
         assertTrue(docs.isChild("projects/a", "projects/a/./mine.txt"))
         assertTrue(docs.isChild("projects/a", "projects/a"))
         assertTrue(docs.isChild(WorkspaceDocuments.ROOT_DOC, "projects/b/secret.txt"))
+        // Clients that append a name to the parent id produce root-prefixed child ids.
+        assertTrue(docs.isChild(WorkspaceDocuments.ROOT_DOC, "root/projects/b/secret.txt"))
+        assertEquals("root/projects/b/secret.txt", docs.idFor(File(ws.root, "projects/b/secret.txt")))
         assertFalse(docs.isChild(WorkspaceDocuments.ROOT_DOC, "../trash"))
     }
 
