@@ -227,7 +227,8 @@ object Taint {
     private val PRIVATE_READS = setOf(
         "read_file", "search_files", "code_outline", "view_image",
         // An APK's contents are the user's files, like read_file's (docs/design/apk-tools.md).
-        "apk_open", "apk_list", "apk_search", "apk_read_text", "apk_read_bytes", "apk_resource_read", "apk_continue",
+        "apk_open", "apk_list", "apk_search", "apk_read_text", "apk_read_bytes", "apk_resource_read",
+        "apk_dex_outline_class", "apk_dex_xref", "apk_resource_xref", "apk_continue",
         "memory_read", "memory_search",
         "chat_history_search", "chat_history_read",
         "email_list", "email_read",

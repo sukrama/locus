@@ -95,7 +95,7 @@ object ToolDiscovery {
             "click, type and read, device_* (the phone's own apps), weather and wikipedia, calculate (exact arithmetic, unit " +
             "conversions and date maths: use it rather than working numbers out yourself), notify_me, git_commit, skill_create, " +
             "connector_create, the apk_* tools (inspecting an Android package in the workspace: open it, read its manifest, " +
-            "resources and dex strings; prefer them over shelling out to unzip), the integrations (GitHub, Vercel, Netlify, Cloudflare, Supabase, Render, email, SSH) and the tools of " +
+            "resources and dex code, outline classes and follow cross-references; prefer them over shelling out to unzip), the integrations (GitHub, Vercel, Netlify, Cloudflare, Supabase, Render, email, SSH) and the tools of " +
             "the user's MCP servers, are found with find_tools and run with call_tool, which works exactly like calling the tool " +
             "directly. Search before telling the user you can't do something."
 
@@ -129,7 +129,7 @@ object ToolDiscovery {
             n.startsWith("device_") || dev.locus.core.model.DeviceIntegrations.isIntegration(n)
         },
         "notify_me (push notifications)" to { n: String -> n == "notify_me" },
-        "APK inspection (open an Android package, list and search its entries, read its manifest, resources and dex strings)" to { n: String -> n.startsWith("apk_") },
+        "APK inspection (open an Android package, list and search its entries, read its manifest and resources, outline dex classes, dex and resource cross-references)" to { n: String -> n.startsWith("apk_") },
         "weather and Wikipedia" to { n: String -> n == "weather" || n == "wikipedia" },
         "GitHub" to { n: String -> n.startsWith("github_") },
         "Vercel" to { n: String -> n.startsWith("vercel_") },

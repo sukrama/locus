@@ -45,6 +45,7 @@ class ApkSession internal constructor(
     private var module: ApkModule? = null
     private var table: TableBlock? = null
     private var closed = false
+    private var dexIndex: DexIndex? = null
 
     init {
         if (entries.none { it.name == ApkSession.MANIFEST }) {
@@ -54,7 +55,7 @@ class ApkSession internal constructor(
         }
     }
 
-    private fun checkOpen() {
+    internal fun checkOpen() {
         if (closed) throw ApkException("APK session $id is closed. Open the APK again with apk_open.")
     }
 
@@ -88,7 +89,7 @@ class ApkSession internal constructor(
     }
 
     @Synchronized
-    private fun module(): ApkModule {
+    internal fun module(): ApkModule {
         checkOpen()
         return module ?: try {
             ApkModule.loadApkFile(file).also { module = it }
@@ -109,8 +110,15 @@ class ApkSession internal constructor(
         }
     }
 
-    private fun table(): TableBlock = tableOrNull()
+    internal fun table(): TableBlock = tableOrNull()
         ?: throw ApkException("$displayPath has no resources.arsc, so it has no resource table to read.")
+
+    /** The dex cross-reference index, built once on first use and reused by the phase 2 tools. */
+    @Synchronized
+    internal fun dexIndex(): DexIndex {
+        checkOpen()
+        return dexIndex ?: DexIndex.build(this).also { dexIndex = it }
+    }
 
     /** The manifest and package summary shown when the APK is opened. */
     fun summary(): List<String> {
@@ -378,12 +386,13 @@ class ApkSession internal constructor(
      * One resource by reference (`@string/app_name`, `@dev.locus:string/app_name`, `string/app_name`)
      * or by id (`0x7f0f0114`). Every configuration's value is shown.
      */
-    fun resourceRead(reference: String): List<String> {
+    /** One resource by reference or hex id, as [resourceRead] accepts; shared with apk_resource_xref. */
+    internal fun resolveResource(reference: String): ResourceEntry {
         checkOpen()
         val table = table()
         val ref = reference.trim()
         if (ref.isEmpty()) throw ApkException("Give a resource reference such as @string/app_name or an id such as 0x7f0f0114.")
-        val resource: ResourceEntry = when {
+        return when {
             ref.startsWith("0x", ignoreCase = true) -> {
                 val id = ref.substring(2).toIntOrNull(16)
                     ?: throw ApkException("'$reference' is not a valid hex resource id.")
@@ -408,6 +417,10 @@ class ApkSession internal constructor(
                 found ?: throw ApkException("No resource @$type/$name in $displayPath. Use apk_search with scope resources to find resource names.")
             }
         }
+    }
+
+    fun resourceRead(reference: String): List<String> {
+        val resource = resolveResource(reference)
         val lines = mutableListOf<String>()
         lines += "@${resource.packageName}:${resource.type}/${resource.name} (${ApkSession.hexId(resource.resourceId)})"
         val configs = resource.iterator()
@@ -422,7 +435,7 @@ class ApkSession internal constructor(
         return lines
     }
 
-    private fun configName(entry: Entry): String =
+    internal fun configName(entry: Entry): String =
         runCatching { entry.resConfig.toString() }.getOrNull()
             ?.trim('[', ']')?.ifEmpty { "default" } ?: "default"
 
@@ -456,9 +469,9 @@ class ApkSession internal constructor(
         const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
         const val MAX_HEX_BYTES = 8192
         private const val MAX_TEXT_SEARCH_BYTES = 2L * 1024 * 1024
-        private const val MAX_DEX_BYTES = 64L * 1024 * 1024
+        internal const val MAX_DEX_BYTES = 64L * 1024 * 1024
         private const val MAX_HITS_PER_FILE = 20
-        private val DEX_NAME = Regex("classes\\d*\\.dex")
+        internal val DEX_NAME = Regex("classes\\d*\\.dex")
 
         /** Binary XML starts with a RES_XML_TYPE chunk: type 0x0003, little-endian. */
         fun isBinaryXml(bytes: ByteArray): Boolean =

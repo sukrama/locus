@@ -1,5 +1,23 @@
 package dev.locus.core.agent
 
+import com.android.tools.smali.dexlib2.AccessFlags
+import com.android.tools.smali.dexlib2.Opcode
+import com.android.tools.smali.dexlib2.Opcodes
+import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef
+import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile
+import com.android.tools.smali.dexlib2.immutable.ImmutableField
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
+import com.android.tools.smali.dexlib2.immutable.ImmutableMethodImplementation
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction10x
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction21c
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction31i
+import com.android.tools.smali.dexlib2.immutable.instruction.ImmutableInstruction35c
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodReference
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference
+import com.android.tools.smali.dexlib2.immutable.value.ImmutableIntEncodedValue
+import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
+import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import dev.locus.core.agent.tools.Workspace
 import dev.locus.core.agent.tools.apk.apkTools
 import dev.locus.core.model.ApkTools
@@ -22,8 +40,9 @@ import kotlin.test.assertTrue
 /**
  * The APK tools (docs/design/apk-tools.md) over a synthetic APK: a zip with a manifest entry, a text
  * asset, a native library and a dex entry. The manifest here is plain text, so ARSCLib cannot parse
- * it and the summary says so; binary-manifest, resource-table and dex-string reading are exercised
- * against a real APK in the design doc's verification notes.
+ * it and the summary says so; binary-manifest and resource-table reading are exercised against a
+ * real APK in the design doc's verification notes. A second APK carries a real dex built with
+ * dexlib2's own writer, for the outline and cross-reference tools.
  */
 class ApkToolsTest {
     private val base: File = Files.createTempDirectory("locus-apk").toFile()
@@ -32,6 +51,7 @@ class ApkToolsTest {
 
     init {
         writeApk(File(ws.base, "sample.apk"))
+        writeDexApk(File(ws.base, "dex.apk"))
         // Enough entries that apk_list pages through apk_continue.
         writeApk(File(ws.base, "many.apk"), extraEntries = 600)
         File(ws.base, "notes.txt").writeText("not an apk")
@@ -52,6 +72,66 @@ class ApkToolsTest {
             entry("lib/arm64-v8a/libsample.so", byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1, 0))
             entry("classes.dex", "dex\n038\u0000not-a-real-dex".toByteArray())
             repeat(extraEntries) { entry("assets/file-%04d.txt".format(it), "entry $it".toByteArray()) }
+        }
+    }
+
+    /** An APK whose classes.dex defines Greeter (calling Helper, using a string and a resource id) and SubGreeter. */
+    private fun writeDexApk(file: File) {
+        val pub = AccessFlags.PUBLIC.value
+        val greet = ImmutableMethod(
+            "Lcom/example/Greeter;", "greet", emptyList(), "V", pub, emptySet(), emptySet(),
+            ImmutableMethodImplementation(
+                2,
+                listOf(
+                    ImmutableInstruction21c(Opcode.CONST_STRING, 0, ImmutableStringReference("hello premium")),
+                    ImmutableInstruction35c(
+                        Opcode.INVOKE_STATIC, 0, 0, 0, 0, 0, 0,
+                        ImmutableMethodReference("Lcom/example/Helper;", "help", emptyList(), "V"),
+                    ),
+                    ImmutableInstruction21c(
+                        Opcode.SGET, 0,
+                        ImmutableFieldReference("Lcom/example/Greeter;", "APP_NAME_ID", "I"),
+                    ),
+                    ImmutableInstruction31i(Opcode.CONST, 1, 0x7f0f0114),
+                    ImmutableInstruction10x(Opcode.RETURN_VOID),
+                ),
+                emptyList(), emptyList(),
+            ),
+        )
+        val greeter = ImmutableClassDef(
+            "Lcom/example/Greeter;", pub, "Ljava/lang/Object;", emptyList(), "Greeter.kt", emptySet(),
+            listOf(
+                ImmutableField(
+                    "Lcom/example/Greeter;", "APP_NAME_ID", "I",
+                    pub or AccessFlags.STATIC.value or AccessFlags.FINAL.value,
+                    ImmutableIntEncodedValue(0x7f0f0114), emptySet(), emptySet(),
+                ),
+            ),
+            listOf(greet),
+        )
+        val helper = ImmutableClassDef(
+            "Lcom/example/Helper;", pub, "Ljava/lang/Object;", emptyList(), null, emptySet(),
+            emptyList(),
+            listOf(
+                ImmutableMethod(
+                    "Lcom/example/Helper;", "help", emptyList(), "V",
+                    pub or AccessFlags.STATIC.value, emptySet(), emptySet(),
+                    ImmutableMethodImplementation(
+                        1, listOf(ImmutableInstruction10x(Opcode.RETURN_VOID)), emptyList(), emptyList(),
+                    ),
+                ),
+            ),
+        )
+        val sub = ImmutableClassDef(
+            "Lcom/example/SubGreeter;", pub, "Lcom/example/Greeter;", emptyList(), null, emptySet(),
+            emptyList(), emptyList(),
+        )
+        val store = MemoryDataStore()
+        DexPool.writeTo(store, ImmutableDexFile(Opcodes.getDefault(), listOf(greeter, helper, sub)))
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("AndroidManifest.xml"))
+            zip.write("<manifest package=\"com.example.dex\"/>".toByteArray()); zip.closeEntry()
+            zip.putNextEntry(ZipEntry("classes.dex")); zip.write(store.data); zip.closeEntry()
         }
     }
 
@@ -114,6 +194,44 @@ class ApkToolsTest {
     }
 
     @Test
+    fun `dex outline, dex xref and resource xref over a real dex`() = runTest {
+        run(ApkTools.OPEN, "path" to "dex.apk")
+
+        val outline = run(ApkTools.DEX_OUTLINE_CLASS, "class" to "Greeter")
+        assertFalse(outline.isError, outline.content)
+        assertTrue("com.example.Greeter  (Lcom/example/Greeter;)" in outline.content, outline.content)
+        assertTrue("extends java.lang.Object" in outline.content, outline.content)
+        assertTrue("public static final int APP_NAME_ID = 2131689748" in outline.content, outline.content)
+        assertTrue("public void greet()  [5 instruction(s)" in outline.content, outline.content)
+        assertTrue("direct subclasses in this APK (1): com.example.SubGreeter" in outline.content, outline.content)
+
+        val ambiguous = run(ApkTools.DEX_OUTLINE_CLASS, "class" to "example")
+        assertTrue("3 classes match 'example'" in ambiguous.content, ambiguous.content)
+
+        val missing = run(ApkTools.DEX_OUTLINE_CLASS, "class" to "Nope")
+        assertTrue(missing.isError && "apk_dex_xref" in missing.content, missing.content)
+
+        val callers = run(ApkTools.DEX_XREF, "target" to "com.example.Helper#help")
+        assertTrue("Lcom/example/Greeter;->greet()V  [invoke-static]" in callers.content, callers.content)
+
+        val fieldUse = run(ApkTools.DEX_XREF, "target" to "Lcom/example/Greeter;->APP_NAME_ID:I")
+        assertTrue("[sget]" in fieldUse.content, fieldUse.content)
+
+        val stringUse = run(ApkTools.DEX_XREF, "target" to "string:hello premium")
+        assertTrue("Lcom/example/Greeter;->greet()V  [const-string]" in stringUse.content, stringUse.content)
+
+        val classUse = run(ApkTools.DEX_XREF, "target" to "com.example.Greeter")
+        assertTrue("Lcom/example/SubGreeter;  [superclass]" in classUse.content, classUse.content)
+
+        val badKind = run(ApkTools.DEX_XREF, "target" to "com.example.Greeter", "kind" to "everything")
+        assertTrue(badKind.isError && "kind must be one of" in badKind.content, badKind.content)
+
+        // No resources.arsc in the synthetic APK: an explicit error, not a crash.
+        val noTable = run(ApkTools.RESOURCE_XREF, "reference" to "@string/app_name")
+        assertTrue(noTable.isError && "no resources.arsc" in noTable.content, noTable.content)
+    }
+
+    @Test
     fun `long results page through apk_continue`() = runTest {
         run(ApkTools.OPEN, "path" to "many.apk")
         val first = run(ApkTools.LIST)
@@ -158,8 +276,7 @@ class ApkToolsTest {
             assertFalse(tool.spec.name in ToolDiscovery.CORE_V1, tool.spec.name)
             assertFalse(tool.spec.name in ToolDiscovery.CORE_V2, tool.spec.name)
         }
-        // The find_tools categories line an existing chat sends doesn't change.
-        val others = listOf("weather", "wikipedia", "run_command")
-        assertEquals(ToolDiscovery.categories(others), ToolDiscovery.categories(others + ApkTools.ALL))
+        // find_tools names the APK group so the model can discover the tools.
+        assertTrue("APK inspection" in ToolDiscovery.categories(ApkTools.ALL), ToolDiscovery.categories(ApkTools.ALL))
     }
 }
