@@ -1,0 +1,73 @@
+name: LLVM MC assembler trial
+
+# Phase 4 step 1: measure a minimal LLVM MC assembler .so per host ABI.
+# Trial branch only; not part of the app build.
+on:
+  workflow_dispatch:
+  push:
+    branches: [trial/llvm-mc]
+    paths:
+      - "tools/llvm-mc-trial/**"
+      - ".github/workflows/llvm-mc-trial.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    name: LLVM MC size trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install NDK
+        run: |
+          NDK_VERSION=$(sed -nE 's/^ndk = "([^"]+)"$/\1/p' gradle/libs.versions.toml)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+          echo "NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Download LLVM 21.1.8
+        working-directory: tools/llvm-mc-trial
+        run: |
+          curl -sL -o llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.8/llvm-project-21.1.8.src.tar.xz
+          echo "4633a23617fa31a3ea51242586ea7fb1da7140e426bd62fc164261fe036aa142  llvm.tar.xz" | sha256sum -c
+          tar -xf llvm.tar.xz llvm-project-21.1.8.src/llvm llvm-project-21.1.8.src/cmake llvm-project-21.1.8.src/third-party
+          rm llvm.tar.xz
+
+      - name: Build host llvm-tblgen and run assembly proof
+        working-directory: tools/llvm-mc-trial
+        run: |
+          cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          time cmake --build build-host -j4 --target locus_asm_test
+          LD_LIBRARY_PATH=build-host ./build-host/locus_asm_test
+          strip -o liblocusasm-host-stripped.so build-host/liblocusasm.so
+          ls -l liblocusasm-host-stripped.so
+
+      - name: Cross-build arm64-v8a and x86_64
+        working-directory: tools/llvm-mc-trial
+        run: |
+          for abi in arm64-v8a x86_64; do
+            cmake -S . -B "build-$abi" -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-26 \
+              -DANDROID_STL=c++_static \
+              -DLLVM_ENABLE_LIBCXX=ON \
+              -DLLVM_TABLEGEN="$PWD/build-host/llvm-build/bin/llvm-tblgen" \
+              -DLLVM_NATIVE_TOOL_DIR="$PWD/build-host/llvm-build/bin"
+            time cmake --build "build-$abi" -j4 --target locusasm
+            "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" \
+              -o "liblocusasm-$abi-stripped.so" "build-$abi/liblocusasm.so"
+            ls -l "liblocusasm-$abi-stripped.so"
+            "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d "liblocusasm-$abi-stripped.so" | grep NEEDED || true
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llvm-mc-trial-libs
+          path: tools/llvm-mc-trial/liblocusasm-*-stripped.so
+          if-no-files-found: error
+          retention-days: 14
