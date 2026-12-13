@@ -53,7 +53,6 @@ import dev.locus.core.data.repository.Library
 import dev.locus.core.data.repository.SkillClash
 import dev.locus.core.designsystem.AddRow
 import dev.locus.core.designsystem.Banner
-import dev.locus.core.designsystem.CardGroup
 import dev.locus.core.designsystem.ConnectorIcon
 import dev.locus.core.designsystem.EmptyState
 import dev.locus.core.designsystem.ExpandableRow
@@ -68,6 +67,7 @@ import dev.locus.core.designsystem.SectionNote
 import dev.locus.core.designsystem.Spacing
 import dev.locus.core.designsystem.SupportingText
 import dev.locus.core.designsystem.Tone
+import dev.locus.core.designsystem.cardSegment
 
 /**
  * Library → Skills: active skills, drafts waiting for review, and Import (a GitHub link or a zip).
@@ -126,15 +126,28 @@ internal fun SkillsTab(
                 SectionLabel(stringResource(R.string.library_skills_label))
                 SectionNote(stringResource(R.string.library_skills_note))
             }
-            item { CardGroup {
-                library.skills.forEachIndexed { i, skill ->
-                    if (i > 0) GroupDivider(inset = Insets.iconRow)
-                    val replacesActive = skill.draft && library.skills.any { !it.draft && it.name == skill.name }
-                    SkillRow(skill, replacesActive, library.skills.count { it.draft }, if (replacesActive) library.skillUpdates[skill.name] else null, viewModel)
+            // One lazy item per skill, drawn as card segments: a collection import used to compose
+            // every row in a single item, which dropped frames when the tab opened.
+            val draftCount = library.skills.count { it.draft }
+            library.skills.forEachIndexed { i, skill ->
+                item(key = "skill-${skill.name}-${skill.draft}", contentType = "skill") {
+                    Box(Modifier.cardSegment(i, library.skills.size + 1)) {
+                        Column {
+                            if (i > 0) GroupDivider(inset = Insets.iconRow)
+                            val replacesActive = skill.draft && library.skills.any { !it.draft && it.name == skill.name }
+                            SkillRow(skill, replacesActive, draftCount, if (replacesActive) library.skillUpdates[skill.name] else null, viewModel)
+                        }
+                    }
                 }
-                if (library.skills.isNotEmpty()) GroupDivider(inset = Insets.iconRow)
-                AddRow(stringResource(R.string.library_skills_import), LocusIcons.Import) { importing = true }
-            } }
+            }
+            item(key = "skill-import", contentType = "skill") {
+                Box(Modifier.cardSegment(library.skills.size, library.skills.size + 1)) {
+                    Column {
+                        if (library.skills.isNotEmpty()) GroupDivider(inset = Insets.iconRow)
+                        AddRow(stringResource(R.string.library_skills_import), LocusIcons.Import) { importing = true }
+                    }
+                }
+            }
         }
     }
 
