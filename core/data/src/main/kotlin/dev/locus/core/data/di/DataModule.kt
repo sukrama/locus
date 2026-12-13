@@ -99,7 +99,11 @@ internal object DataModule {
             // so it lives where backups don't go.
             sqlite = androidx.sqlite.driver.bundled.BundledSQLiteDriver(),
             indexDir = File(context.noBackupFilesDir, "memory-index"),
-        )
+        ).also {
+            // Built-in skills (apk-inspector) seed once; a failure here must not stop the app,
+            // the skill simply appears on a later start.
+            runCatching { it.seedBuiltInSkills() }
+        }
 
     /**
      * Switches of the default network (docs/design/stream-timeouts.md): model streams in flight end at

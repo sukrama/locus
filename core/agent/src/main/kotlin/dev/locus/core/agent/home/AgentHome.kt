@@ -308,6 +308,28 @@ class AgentHome(
         check(draft.renameTo(target)) { "Could not activate skill $name" }
     }
 
+    /**
+     * Writes each [BuiltInSkills] skill into `skills/` once, sealed like an approved skill so it
+     * is active and listed in Library → Skills. A marker records what was seeded: a built-in the
+     * user deletes stays deleted, and a name the user already has is never overwritten.
+     */
+    fun seedBuiltInSkills() {
+        val marker = File(dir, BUILT_IN_MARKER)
+        val seeded = marker.takeIf { it.isFile }?.readLines()?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+        val missing = BuiltInSkills.ALL.filter { it.name !in seeded }
+        if (missing.isEmpty()) return
+        changing(InstructionSet.SKILLS) {
+            missing.forEach { builtIn ->
+                val target = requireNamedDir(skillsDir, builtIn.name, "skill")
+                if (!FileTrees.exists(target)) {
+                    target.mkdirs()
+                    File(target, "SKILL.md").writeText(skillMarkdown(builtIn.name, builtIn.description, builtIn.body, builtIn.manifest, inferred = false))
+                }
+            }
+        }
+        marker.writeText((seeded + missing.map { it.name }).sorted().joinToString("\n") + "\n")
+    }
+
     fun rejectSkill(name: String) {
         FileTrees.delete(requireNamedDir(skillDraftsDir, name, "skill"))
     }
@@ -843,6 +865,9 @@ class AgentHome(
 
         const val DEFAULT_NAME = "Locus"
 
+        /** Names of built-in skills already seeded, one per line; see [seedBuiltInSkills]. */
+        const val BUILT_IN_MARKER = ".built-in-skills"
+
         /** The most of a project's instructions that goes into a prompt, before the budget. */
         const val PROJECT_INSTRUCTIONS_MAX = 16_000
 
@@ -918,10 +943,10 @@ class AgentHome(
         /** The draft's marker that its manifest was inferred by Locus, not written by anyone. */
         const val INFERRED_FILE = ".locus-inferred"
 
-        fun skillMarkdown(name: String, description: String, body: String, manifest: SkillManifest = SkillManifest.UNDECLARED) = buildString {
+        fun skillMarkdown(name: String, description: String, body: String, manifest: SkillManifest = SkillManifest.UNDECLARED, inferred: Boolean = true) = buildString {
             append("---\nname: $name\ndescription: ${description.replace("\n", " ").trim()}\n")
             if (manifest.declared) {
-                append("# Inferred by Locus from what the instructions use; check it before approving.\n")
+                if (inferred) append("# Inferred by Locus from what the instructions use; check it before approving.\n")
                 manifest.version?.let { append("version: $it\n") }
                 append("capabilities: [${manifest.capabilities.joinToString(", ")}]\n")
                 append("network: [${manifest.network.joinToString(", ") { if (it.startsWith("*")) "\"$it\"" else it }}]\n")

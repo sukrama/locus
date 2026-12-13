@@ -11,6 +11,7 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -89,6 +90,20 @@ fun createArtifactWebView(context: Context, artifact: Artifact, background: Int,
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
     view.setBackgroundColor(background)
+    // The card sits in the chat's scrolling list, which otherwise claims vertical drags and
+    // pinch/pan inside the artifact stutters as the two fight. A live preview is only live
+    // because the user tapped to interact with it, so touches that start inside it belong to
+    // it until the finger lifts; scrolling the chat still works everywhere outside the card.
+    view.isNestedScrollingEnabled = true
+    view.setOnTouchListener { v, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE ->
+                v.parent?.requestDisallowInterceptTouchEvent(true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                v.parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        false
+    }
     // Off screen (a dialog over it, the app in the background) the renderer may be killed first.
     view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
     view.settings.apply {
@@ -106,6 +121,10 @@ fun createArtifactWebView(context: Context, artifact: Artifact, background: Int,
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         saveFormData = false
         setSupportZoom(true)
+        // Honour the documents' width=device-width viewport, and zoom out to fit content
+        // wider than the card (a fixed 920px-wide drawing) instead of clipping it.
+        useWideViewPort = true
+        loadWithOverviewMode = true
         builtInZoomControls = true
         displayZoomControls = false
     }
