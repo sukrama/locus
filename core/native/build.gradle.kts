@@ -9,7 +9,7 @@ plugins {
 // their sha256 and unpacks them into .native-src/ (gitignored), which CMake builds from. Run
 // that script once before building; CI does, with the unpacked trees cached.
 android {
-    namespace = "dev.locus.core.native"
+    namespace = "dev.locus.core.nativeengine"
     // Same NDK as core:terminal and CI: native output depends on it. Defined once, in
     // gradle/libs.versions.toml, which the workflows read too.
     ndkVersion = libs.versions.ndk.get()

@@ -1,6 +1,6 @@
 // JNI bridge to Capstone (disassembly) and Keystone (assembly) for the APK tools
 // (docs/design/apk-tools.md, phase 4). The Kotlin side is
-// dev.locus.core.native.JniNativeEngine; arch/mode integers are the NativeArch/NativeMode
+// dev.locus.core.nativeengine.JniNativeEngine; arch/mode integers are the NativeArch/NativeMode
 // ordinals: arch 0=ARM64, 1=ARM32, 2=x86_64; mode 0=default, 1=ARM, 2=Thumb.
 //
 // Disassembly returns one string per instruction, tab-separated:
@@ -63,7 +63,7 @@ std::string hexBytes(const uint8_t* bytes, size_t size) {
 }  // namespace
 
 extern "C" JNIEXPORT jobjectArray JNICALL
-Java_dev_locus_core_native_JniNativeEngine_nativeDisassemble(
+Java_dev_locus_core_nativeengine_JniNativeEngine_nativeDisassemble(
         JNIEnv* env, jobject /*thiz*/, jint arch, jint mode, jbyteArray code,
         jlong address, jint count) {
     cs_arch csArch;
@@ -113,7 +113,7 @@ Java_dev_locus_core_native_JniNativeEngine_nativeDisassemble(
 }
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_dev_locus_core_native_JniNativeEngine_nativeAssemble(
+Java_dev_locus_core_nativeengine_JniNativeEngine_nativeAssemble(
         JNIEnv* env, jobject /*thiz*/, jint arch, jint mode, jstring assembly, jlong address) {
     ks_arch ksArch;
     int ksMode;

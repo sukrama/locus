@@ -1,4 +1,4 @@
-package dev.locus.core.native
+package dev.locus.core.nativeengine
 
 import dev.locus.core.agent.tools.apk.NativeArch
 import dev.locus.core.agent.tools.apk.NativeEngine
