@@ -220,7 +220,9 @@ inspection and by running on the VM, not yet on a phone.
   ARM32-Thumb libraries through every native tool with a deterministic fake engine, and the
   phase 3 edit/check/build round-trip); `tools/fetch-native-sources.sh` downloads and
   sha256-verifies both pinned sources; the same CMakeLists builds `liblocusnative.so` on the
-  host (x86_64, 8.39 MB stripped, 1.52 MB gzipped — the Android arm64 size is measured in CI);
+  host (x86_64, 8.39 MB stripped, 1.52 MB gzipped); the CI arm64 build strips to 8.61 MB and the
+  signed APK grew by 1.60 MB over phase 3 (30.92 MB to 32.51 MB), JNI symbols exported and the
+  engine class kept unobfuscated by R8;
   and a harness ran the real JNI engine against libraries from the real Locus APK: inspect,
   functions (4,935 in libllama.so), strings, relocations, address mapping, disassembly with
   annotations, a 103-block CFG, string xref via ADRP+ADD, imported-symbol xref via PLT stub,
