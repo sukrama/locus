@@ -406,8 +406,10 @@ fun LogoTile(logo: BrandLogo, modifier: Modifier = Modifier, size: Dp = 32.dp) {
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painterResource(logo.res),
+        // A logo that fails to load must never take the screen down with it.
+        val painter = runCatching { painterResource(logo.res) }.getOrNull()
+        if (painter != null) Icon(
+            painter,
             contentDescription = null,
             tint = if (logo.mono) MaterialTheme.colorScheme.onSurface else Color.Unspecified,
             modifier = Modifier.size(size * 0.58f),

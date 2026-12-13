@@ -146,6 +146,11 @@ android {
     packaging {
         resources {
             excludes.add("/META-INF/{AL2.0,LGPL2.1}")
+            // ARSCLib bundles desktop stubs of framework classes (android.util.AttributeSet,
+            // org.xmlpull.v1.*). Left in, they shadow/confuse the real framework classes and
+            // Compose vector loading crashes at startup.
+            excludes.add("android/**")
+            excludes.add("org/xmlpull/**")
             // Jakarta Mail, Jakarta Activation and jakarta.inject all ship these; Angus Mail's Android notes say pick one.
             pickFirsts.add("META-INF/LICENSE.md")
             pickFirsts.add("META-INF/NOTICE.md")
