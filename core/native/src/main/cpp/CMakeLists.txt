@@ -40,7 +40,13 @@ add_library(locusnative SHARED locus_native.cpp)
 target_include_directories(locusnative PRIVATE
     "${LOCUS_NATIVE_SRC}/capstone/include"
     "${LOCUS_NATIVE_SRC}/keystone/include")
-target_compile_options(locusnative PRIVATE -Os -Wall -Wextra -Werror -fvisibility=hidden)
+target_compile_options(locusnative PRIVATE -Os -g0 -Wall -Wextra -Werror -fvisibility=hidden)
+# AGP does not strip native libraries in this project (see core/terminal), and
+# Capstone/Keystone link with full symbol tables: strip everything but the
+# dynamic symbols the JNI bridge needs, or the .so ships at several times its
+# real size.
+add_custom_command(TARGET locusnative POST_BUILD
+    COMMAND ${CMAKE_STRIP} --strip-all $<TARGET_FILE:locusnative>)
 target_link_libraries(locusnative PRIVATE capstone keystone)
 # 16 KB page alignment for Android 15+ devices, as core:terminal does.
 target_link_options(locusnative PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--gc-sections")
