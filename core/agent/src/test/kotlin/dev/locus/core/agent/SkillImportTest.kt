@@ -362,6 +362,26 @@ class SkillImportTest {
     }
 
     @Test
+    fun `a collection repository downloads every skill under skills`() = runTest {
+        val gh = FakeGitHub()
+        val root = "/repos/obra/superpowers/contents"
+        gh.listings["$root@null"] = "[{\"name\":\"README.md\",\"path\":\"README.md\",\"type\":\"file\",\"size\":3,\"download_url\":\"https://raw.githubusercontent.com/x/README.md\"},{\"name\":\"skills\",\"path\":\"skills\",\"type\":\"dir\"}]"
+        gh.listings["$root/skills@null"] =
+            "[{\"name\":\"pdf-tools\",\"path\":\"skills/pdf-tools\",\"type\":\"dir\"},{\"name\":\"notes\",\"path\":\"skills/notes\",\"type\":\"dir\"},{\"name\":\"empty\",\"path\":\"skills/empty\",\"type\":\"dir\"}]"
+        val notesMd = skillMd.replace("pdf-tools", "notes")
+        gh.listings["$root/skills/pdf-tools@null"] = "[${gh.file("SKILL.md", "skills/pdf-tools/SKILL.md", skillMd.length)}]"
+        gh.listings["$root/skills/notes@null"] = "[${gh.file("SKILL.md", "skills/notes/SKILL.md", notesMd.length)}]"
+        gh.listings["$root/skills/empty@null"] = "[${gh.file("README.md", "skills/empty/README.md", 3)}]"
+        gh.raw["$root/skills/pdf-tools/SKILL.md@null"] = skillMd
+        gh.raw["$root/skills/notes/SKILL.md@null"] = notesMd
+
+        val bundles = gh.fetcher().fetchAll("https://github.com/obra/superpowers")
+        assertEquals(listOf("pdf-tools", "notes"), bundles.map { it.name })
+        assertEquals("skills/pdf-tools", bundles[0].source.path)
+        assertEquals("obra/superpowers", bundles[0].source.repo)
+    }
+
+    @Test
     fun `the rate limit gets a clear message`() = runTest {
         val gh = FakeGitHub().apply { rateLimited = true }
         val e = assertFailsWith<SkillImportException> { gh.fetcher().fetch("https://github.com/acme/skills") }

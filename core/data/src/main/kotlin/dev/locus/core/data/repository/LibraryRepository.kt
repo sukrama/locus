@@ -259,6 +259,9 @@ class LibraryRepository @Inject constructor(
     /** Downloads and checks a skill from a GitHub link. Nothing is saved. Throws [SkillImportException]. */
     suspend fun fetchSkill(url: String): SkillBundle = withContext(ioDispatcher) { GitHubSkillFetcher(http, secretResolver).fetch(url) }
 
+    /** Every skill at [url]: one, or a whole collection repository's. Nothing is saved. */
+    suspend fun fetchSkills(url: String): List<SkillBundle> = withContext(ioDispatcher) { GitHubSkillFetcher(http, secretResolver).fetchAll(url) }
+
     /** Reads and checks a skill zip the user picked. Nothing is saved. Throws [SkillImportException]. */
     suspend fun readSkillZip(uri: Uri): SkillBundle = withContext(ioDispatcher) {
         val name = runCatching {

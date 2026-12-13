@@ -146,6 +146,7 @@ internal fun SkillsTab(
         )
     }
     (status as? SkillImportStatus.Review)?.let { ImportReviewSheet(it, viewModel) }
+    (status as? SkillImportStatus.ReviewCollection)?.let { CollectionReviewSheet(it, viewModel) }
     openFile?.let { file ->
         LocusSheet(
             title = file.path,
@@ -347,6 +348,15 @@ private fun ImportBanner(status: SkillImportStatus, viewModel: LibraryViewModel)
         is SkillImportStatus.Review -> Banner(stringResource(R.string.library_skills_review_waiting_body, status.bundle.name), Tone.Caution, modifier, title = stringResource(R.string.library_skills_review_waiting_title)) {
             TextButton(onClick = viewModel::cancelImport) { Text(stringResource(R.string.library_action_cancel)) }
         }
+        is SkillImportStatus.ReviewCollection -> Banner(stringResource(R.string.library_skills_collection_waiting_body, status.items.size), Tone.Caution, modifier, title = stringResource(R.string.library_skills_review_waiting_title)) {
+            TextButton(onClick = viewModel::cancelImport) { Text(stringResource(R.string.library_action_cancel)) }
+        }
+        is SkillImportStatus.ImportedMany -> Banner(
+            stringResource(R.string.library_skills_imported_many_body, status.count),
+            Tone.Brand,
+            modifier,
+            title = stringResource(R.string.library_skills_imported_title),
+        ) { TextButton(onClick = viewModel::cancelImport) { Text(stringResource(R.string.library_action_ok)) } }
     }
 }
 
@@ -513,3 +523,43 @@ private fun manifestLine(skill: AgentHome.Skill): String {
 /** "pdf-tools" → the first free of "pdf-tools-2", "pdf-tools-3", … */
 private fun suggestName(name: String, viewModel: LibraryViewModel): String =
     (2..99).map { "${name.take(60)}-$it" }.firstOrNull { viewModel.renameProblem(it) == null } ?: name
+
+/**
+ * A collection repository's skills: every one found, all picked to start with. Saving writes them
+ * as drafts; each still goes through the usual approval below before anything in it is used.
+ */
+@Composable
+private fun CollectionReviewSheet(status: SkillImportStatus.ReviewCollection, viewModel: LibraryViewModel) {
+    var picked by remember(status.items) { mutableStateOf(status.items.map { it.bundle.name }.toSet()) }
+    LocusSheet(
+        title = stringResource(R.string.library_skills_collection_title, status.items.size),
+        subtitle = stringResource(R.string.library_skills_collection_subtitle),
+        onDismiss = viewModel::cancelImport,
+        action = stringResource(R.string.library_skills_collection_save, picked.size),
+        actionEnabled = picked.isNotEmpty(),
+        onAction = { viewModel.saveCollection(picked) },
+    ) {
+        status.items.forEach { item ->
+            val name = item.bundle.name
+            Row(
+                Modifier.fillMaxWidth().clickable {
+                    picked = if (name in picked) picked - name else picked + name
+                }.padding(vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = name in picked,
+                    onCheckedChange = { picked = if (it) picked + name else picked - name },
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = LocusType.rowTitle)
+                    val note = when {
+                        item.clash != SkillClash.None -> stringResource(R.string.library_skills_collection_exists)
+                        else -> item.bundle.description
+                    }
+                    if (note.isNotBlank()) Text(note, style = LocusType.rowSupporting, maxLines = 2)
+                }
+            }
+        }
+    }
+}

@@ -216,8 +216,14 @@
     <string name="library_skills_import_sheet_subtitle">An Agent Skill is a folder with a SKILL.md. It\'s saved as a draft for you to review; nothing runs until you approve it.</string>
     <string name="library_skills_import_action">Import</string>
     <string name="library_skills_import_link_label">GitHub link</string>
-    <string name="library_skills_import_link_hint">A skill folder (…/tree/main/skills/name) or a repository with SKILL.md at the top. Uses your GitHub token from Integrations if you added one.</string>
+    <string name="library_skills_import_link_hint">A skill folder (…/tree/main/skills/name), a repository with SKILL.md at the top, or a collection repository with a skills/ folder. Uses your GitHub token from Integrations if you added one.</string>
     <string name="library_skills_import_zip">Choose a zip file instead</string>
+    <string name="library_skills_collection_title">%1$d skills found</string>
+    <string name="library_skills_collection_subtitle">This repository is a collection. Pick the skills to save as drafts; nothing runs until you approve each one below.</string>
+    <string name="library_skills_collection_save">Save %1$d as drafts</string>
+    <string name="library_skills_collection_exists">Already here — saving replaces it once approved</string>
+    <string name="library_skills_collection_waiting_body">%1$d skills from a collection are waiting for your pick.</string>
+    <string name="library_skills_imported_many_body">%1$d skills are drafts below. Nothing in them is used until you approve each one.</string>
     <string name="library_skills_review_title">Import “%1$s”?</string>
     <string name="library_skills_review_exists_title">“%1$s” already exists</string>
     <string name="library_skills_review_subtitle_none">Read what it needs. It\'s saved as a draft; nothing in it is used until you approve it.</string>

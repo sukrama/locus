@@ -50,7 +50,10 @@ sealed interface SkillImportStatus {
      * the skill of the same name) and then saves it, renames it, or replaces the one there.
      */
     data class Review(val bundle: SkillBundle, val review: SkillReview, val clash: SkillClash) : SkillImportStatus
+    /** A collection repository's skills, fetched and checked: the user picks which to save as drafts. */
+    data class ReviewCollection(val items: List<CollectionItem>) : SkillImportStatus
     data class Imported(val name: String) : SkillImportStatus
+    data class ImportedMany(val count: Int) : SkillImportStatus
 }
 
 /**
@@ -64,6 +67,9 @@ data class ServiceSetup(
     val error: UiText? = null,
     val added: Boolean = false,
 )
+
+/** One skill of a collection import, with whether its name is already taken. */
+data class CollectionItem(val bundle: SkillBundle, val clash: SkillClash)
 
 /** A file from a skill, opened for review. [text] is null for binary files. */
 data class SkillFileView(val skill: String, val path: String, val size: Int, val text: String?)
@@ -315,7 +321,42 @@ class LibraryViewModel @Inject constructor(private val repository: LibraryReposi
 
     private var importJob: kotlinx.coroutines.Job? = null
 
-    fun importSkillFromGitHub(url: String) = importing(UiText.Res(R.string.library_skills_importing_github)) { repository.fetchSkill(url) }
+    fun importSkillFromGitHub(url: String) {
+        importJob?.cancel()
+        importJob = viewModelScope.launch {
+            _import.value = SkillImportStatus.Working(UiText.Res(R.string.library_skills_importing_github))
+            _import.value = try {
+                val bundles = repository.fetchSkills(url)
+                if (bundles.size == 1) {
+                    val bundle = bundles.single()
+                    SkillImportStatus.Review(bundle, repository.reviewImport(bundle), repository.skillClash(bundle.name))
+                } else {
+                    SkillImportStatus.ReviewCollection(bundles.map { CollectionItem(it, repository.skillClash(it.name)) })
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SkillImportStatus.Failed(e.userText(UiText.Res(R.string.library_skills_import_failed_body)))
+            }
+        }
+    }
+
+    /** Saves the picked skills of a collection import as drafts; each still needs approval below. */
+    fun saveCollection(names: Set<String>) {
+        val review = _import.value as? SkillImportStatus.ReviewCollection ?: return
+        val picked = review.items.filter { it.bundle.name in names }
+        if (picked.isEmpty()) return
+        importJob = viewModelScope.launch {
+            _import.value = try {
+                picked.forEach { repository.saveImportedSkill(it.bundle, it.bundle.name) }
+                SkillImportStatus.ImportedMany(picked.size)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                SkillImportStatus.Failed(e.userText(UiText.Res(R.string.library_skills_save_failed_body)))
+            }
+        }
+    }
 
     fun importSkillZip(uri: Uri) = importing(UiText.Res(R.string.library_skills_importing_zip)) { repository.readSkillZip(uri) }
 

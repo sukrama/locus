@@ -93,10 +93,56 @@ class GitHubSkillFetcher(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun fetch(url: String): SkillBundle {
+    suspend fun fetch(url: String): SkillBundle = fetchAll(url).single()
+
+    /**
+     * Every skill at [url]: the one skill there when the folder holds a SKILL.md, or, for a
+     * collection repository (superpowers and the like), each skill under its `skills/` folder —
+     * or directly under the linked folder when there is no `skills/`. A collection folder without
+     * a SKILL.md is skipped, not an error.
+     */
+    suspend fun fetchAll(url: String): List<SkillBundle> {
         val link = GitHubSkillLink.parse(url)
         val token = secrets.resolve(TOKEN_SECRET)?.takeIf { it.isNotBlank() }
         val (ref, path, listing) = locate(link, token)
+        if (listing.hasSkillMd()) return listOf(bundle(link, ref, path, listing, url, token))
+        val found = collection(link, ref, path, listing, url, token)
+        if (found.isNotEmpty()) return found
+        throw if (path.isEmpty()) SkillImportException(AgentErrorPhrase.GITHUB_NO_SKILL_MD_TOP)
+        else SkillImportException(AgentErrorPhrase.GITHUB_NO_SKILL_MD_IN, path)
+    }
+
+    private fun JsonArray.hasSkillMd(): Boolean =
+        any { (it as? JsonObject)?.let { o -> o.str("name") == "SKILL.md" && o.str("type") == "file" } == true }
+
+    private fun JsonArray.dirs(): List<JsonObject> =
+        mapNotNull { it as? JsonObject }.filter { it.str("type") == "dir" }
+
+    /** The skills in a collection: under `skills/` when that folder exists, else the folder's own children. */
+    private suspend fun collection(
+        link: GitHubSkillLink, ref: String?, path: String, listing: JsonArray, url: String, token: String?,
+    ): List<SkillBundle> {
+        val skillsDir = listing.dirs().firstOrNull { it.str("name") == "skills" }
+        val children = if (skillsDir != null) {
+            val dirPath = skillsDir.str("path") ?: return emptyList()
+            val sub = parse(get(contentsPath(link, dirPath), ref, token)) as? JsonArray ?: return emptyList()
+            sub.dirs()
+        } else {
+            listing.dirs()
+        }
+        val bundles = mutableListOf<SkillBundle>()
+        for (child in children) {
+            val childPath = child.str("path") ?: continue
+            val childListing = parse(get(contentsPath(link, childPath), ref, token)) as? JsonArray ?: continue
+            if (!childListing.hasSkillMd()) continue
+            bundles += bundle(link, ref, childPath, childListing, url, token)
+        }
+        return bundles
+    }
+
+    private suspend fun bundle(
+        link: GitHubSkillLink, ref: String?, path: String, listing: JsonArray, url: String, token: String?,
+    ): SkillBundle {
         val files = LinkedHashMap<String, ByteArray>()
         var total = 0L
         var folders = 1
@@ -131,9 +177,7 @@ class GitHubSkillFetcher(
                 }
             }
         }
-        if ("SKILL.md" !in files) {
-            throw if (path.isEmpty()) SkillImportException(AgentErrorPhrase.GITHUB_NO_SKILL_MD_TOP) else SkillImportException(AgentErrorPhrase.GITHUB_NO_SKILL_MD_IN, path)
-        }
+        check("SKILL.md" in files) { "bundle() is only called on a folder with a SKILL.md" }
         val source = SkillSource(
             kind = "github",
             url = url.trim(),
