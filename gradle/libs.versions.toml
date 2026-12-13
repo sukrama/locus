@@ -33,6 +33,10 @@ markdownRenderer = "0.46.0"
 latex = "1.6.3"
 jsoup = "1.23.2"
 angusMail = "2.0.5"
+# APK inspection (docs/design/apk-tools.md): ARSCLib reads the binary manifest and resource table,
+# dexlib2 reads dex files. Both are pure Java 8 with no Android APIs; checked 2026-12-13.
+arsclib = "1.4.0"
+dexlib2 = "3.0.9"
 greenmail = "2.1.15"
 webkit = "1.18.0"
 mcp = "0.16.0"
@@ -134,6 +138,8 @@ sshd-sftp = { group = "org.apache.sshd", name = "sshd-sftp", version.ref = "sshd
 mcp-client = { group = "io.modelcontextprotocol", name = "kotlin-sdk-client", version.ref = "mcp" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
+arsclib = { group = "io.github.reandroid", name = "ARSCLib", version.ref = "arsclib" }
+dexlib2 = { group = "com.android.tools.smali", name = "smali-dexlib2", version.ref = "dexlib2" }
 angus-mail = { group = "org.eclipse.angus", name = "jakarta.mail", version.ref = "angusMail" }
 greenmail = { group = "com.icegreen", name = "greenmail", version.ref = "greenmail" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

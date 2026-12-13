@@ -549,7 +549,7 @@ class OpenAiResponsesModel(
          * The git and GitHub tools ([dev.locus.core.model.GitTools]) stay in their own family's namespace (git, github) and
          * aren't counted in its line either.
          */
-        private val QUIET_IN_CONNECTOR = setOf(dev.locus.core.model.ProviderDrafts.TOOL, dev.locus.core.model.ViewImages.TOOL)
+        private val QUIET_IN_CONNECTOR = setOf(dev.locus.core.model.ProviderDrafts.TOOL, dev.locus.core.model.ViewImages.TOOL) + dev.locus.core.model.ApkTools.ALL
     }
 }
 

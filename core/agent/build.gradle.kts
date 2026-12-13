@@ -6,6 +6,9 @@ plugins {
 dependencies {
     api(projects.core.llm)
     implementation(libs.jsoup)
+    // APK inspection (docs/design/apk-tools.md): binary manifest/resources and dex reading.
+    implementation(libs.arsclib)
+    implementation(libs.dexlib2)
     // Jakarta Mail (Eclipse Angus) for the email integration; R8 rules ship in src/main/resources/META-INF/proguard.
     implementation(libs.angus.mail)
     // The memory search index (docs/design/memory-search.md): only the driver API here. The app passes

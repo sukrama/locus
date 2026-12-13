@@ -1,0 +1,2 @@
+### Added
+- **APK inspection tools.** The agent can open an Android app package (APK) from the workspace and read its manifest summary (package, version, permissions, components), list and search its entries, text, resources and dex strings, decode binary XML, and read resources and hex dumps — without installing it and without changing the file. Phase 1 of the APK tools; editing, dex outline and native disassembly come later. Not yet tried on a phone.

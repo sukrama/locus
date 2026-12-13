@@ -52,7 +52,7 @@ fun interface SyntaxCheck {
 fun workspaceTools(ws: Workspace, syntaxCheck: SyntaxCheck? = null, reads: FileReads = FileReads(), changes: ChangeRecorder? = null): List<Tool> = listOf(
     ListFiles(ws), ReadFile(ws, reads), SearchFiles(ws), FindFiles(ws), WriteFile(ws, reads, syntaxCheck), EditFile(ws, reads, syntaxCheck), MultiEdit(ws, reads, syntaxCheck),
     MovePath(ws), CopyPath(ws), DeletePath(ws), MakeDirectory(ws),
-).onEach { it.recorder = changes } + codeTools(ws)
+).onEach { it.recorder = changes } + codeTools(ws) + dev.locus.core.agent.tools.apk.apkTools(ws)
 
 /** A path a tool changed, with where its earlier state is kept (see [FileChange]). */
 internal data class Touched(val path: String, val existedBefore: Boolean, val beforeTrashId: String?, val isDirectory: Boolean = false)

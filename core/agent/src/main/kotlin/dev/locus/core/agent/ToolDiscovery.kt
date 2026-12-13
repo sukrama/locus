@@ -33,7 +33,7 @@ object ToolDiscovery {
      * and with it the provider's cached prefix, stays exactly as it was (docs/design/android-bridge.md).
      */
     val DISCOVERY_ONLY: Set<String> = dev.locus.core.model.DeviceIntegrations.ALL + dev.locus.core.model.ProviderDrafts.TOOL + dev.locus.core.model.ViewImages.TOOL +
-        dev.locus.core.model.Calculations.TOOL + dev.locus.core.model.GitTools.ALL
+        dev.locus.core.model.Calculations.TOOL + dev.locus.core.model.GitTools.ALL + dev.locus.core.model.ApkTools.ALL
 
     /**
      * The tools a v1 chat declares up front. Chosen by evidence, not taste (see the design doc):
@@ -119,7 +119,7 @@ object ToolDiscovery {
      * between" find calculate), so the description stays as it was. Chats made since name calculate in
      * [PROMPT_NOTE] (docs/design/everyday-tools.md).
      */
-    private val UNLISTED = setOf(dev.locus.core.model.ViewImages.TOOL, dev.locus.core.model.Calculations.TOOL)
+    private val UNLISTED = setOf(dev.locus.core.model.ViewImages.TOOL, dev.locus.core.model.Calculations.TOOL) + dev.locus.core.model.ApkTools.ALL
 
     private val GROUPS: List<Pair<String, (String) -> Boolean>> = listOf(
         "more browser actions (scroll, tabs, forms, keys, uploads, dialogs, saving pages, waiting, back, logs)" to { n: String -> n.startsWith("browser_") },
