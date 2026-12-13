@@ -353,7 +353,7 @@ dependencies {
 
 // Only the app's own classpaths: transforming android.jar itself would strip the platform.
 configurations.configureEach {
-    if (name.endsWith("RuntimeClasspath") || name.endsWith("CompileClasspath")) {
+    if (name.endsWith("RuntimeClasspath")) {
         attributes.attribute(frameworkStubsStripped, true)
     }
 }
