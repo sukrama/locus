@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from LobeHub Icons (MIT), azure-color.svg. See core/designsystem/NOTICE.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M7.242 1.613A1.11 1.11 0 018.295.857h6.977L8.03 22.316a1.11 1.11 0 01-1.052.755h-5.43a1.11 1.11 0 01-1.053-1.466L7.242 1.613z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="8.25" android:startY="1.63" android:endX="1.00" android:endY="23.03">
+                <item android:offset="0" android:color="#FF114A8B" />
+                <item android:offset="1.0" android:color="#FF0669BC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M18.397 15.296H7.4a.51.51 0 00-.347.882l7.066 6.595c.206.192.477.298.758.298h6.226l-2.706-7.775z"
+        android:fillColor="#FF0078D4" />
+    <path android:pathData="M15.272.857H7.497L0 23.071h7.775l1.596-4.73 5.068 4.73h6.665l-2.707-7.775h-7.998L15.272.857z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="14.04" android:startY="15.30" android:endX="12.32" android:endY="15.89">
+                <item android:offset="0" android:color="#FF000000" />
+                <item android:offset="0.071" android:color="#FF000000" />
+                <item android:offset="0.321" android:color="#FF000000" />
+                <item android:offset="0.623" android:color="#FF000000" />
+                <item android:offset="1.0" android:color="#FF000000" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M17.193 1.613a1.11 1.11 0 00-1.052-.756h-7.81.035c.477 0 .9.304 1.052.756l6.748 19.992a1.11 1.11 0 01-1.052 1.466h-.12 7.895a1.11 1.11 0 001.052-1.466L17.193 1.613z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="12.84" android:startY="1.63" android:endX="20.79" android:endY="22.81">
+                <item android:offset="0" android:color="#FF3CCBF4" />
+                <item android:offset="1.0" android:color="#FF2892DF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

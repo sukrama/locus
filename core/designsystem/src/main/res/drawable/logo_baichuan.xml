@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from LobeHub Icons (MIT), baichuan-color.svg. See core/designsystem/NOTICE.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M7.333 2h-3.2l-2 4.333V17.8L0 22h5.2l2.028-4.2L7.333 2zm7.334 0h-5.2v20h5.2V2zM16.8 7.733H22V22h-5.2V7.733zM22 2h-5.2v4.133H22V2z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="4.26" android:startY="2.08" android:endX="24.00" android:endY="21.92">
+                <item android:offset="0.0" android:color="#FFFEC13E" />
+                <item android:offset="1.0" android:color="#FFFF6933" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

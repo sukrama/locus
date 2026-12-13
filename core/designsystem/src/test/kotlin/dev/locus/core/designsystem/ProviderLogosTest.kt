@@ -26,6 +26,14 @@ class ProviderLogosTest {
         assertEquals(BrandLogo.MiniMax, modelLogo("minimax-m2"))
         assertEquals(BrandLogo.Kimi, modelLogo("moonshotai/kimi-k2-instruct"))
         assertEquals(BrandLogo.Nemotron, modelLogo("nemotron-3.5-lightning-free"))
+        assertEquals(BrandLogo.Cohere, modelLogo("command-r-plus"))
+        assertEquals(BrandLogo.Perplexity, modelLogo("sonar-pro"))
+        assertEquals(BrandLogo.Hailuo, modelLogo("minimax/hailuo-02"))
+        assertEquals(BrandLogo.Spark, modelLogo("spark-max"))
+        assertEquals(BrandLogo.Muse, modelLogo("muse-spark-1.3"))
+        assertEquals(BrandLogo.NousResearch, modelLogo("nousresearch/hermes-4-405b"))
+        assertEquals(BrandLogo.Tii, modelLogo("tiiuae/falcon-3-10b"))
+        assertEquals(BrandLogo.Nova, modelLogo("amazon.nova-pro-v1:0"))
         assertNull(modelLogo(""))
     }
 
@@ -41,6 +49,10 @@ class ProviderLogosTest {
         assertEquals(BrandLogo.LmStudio, providerLogo("LM Studio", "http://localhost:1234/v1", false))
         assertEquals(BrandLogo.Kimi, providerLogo("Moonshot", "https://api.moonshot.ai/v1", false))
         assertEquals(BrandLogo.Glm, providerLogo("Zhipu", "https://open.bigmodel.cn/api/paas/v4", false))
+        assertEquals(BrandLogo.Together, providerLogo("Together", "https://api.together.xyz/v1", false))
+        assertEquals(BrandLogo.Cerebras, providerLogo("Cerebras", "https://api.cerebras.ai/v1", false))
+        assertEquals(BrandLogo.SiliconCloud, providerLogo("SiliconFlow", "https://api.siliconflow.cn/v1", false))
+        assertEquals(BrandLogo.Bedrock, providerLogo("Bedrock", "https://bedrock-runtime.us-east-1.amazonaws.com", false))
         assertNull(providerLogo("My box", "https://example.com/v1", false))
         assertNull(providerLogo("Gemma", "", true))
     }
