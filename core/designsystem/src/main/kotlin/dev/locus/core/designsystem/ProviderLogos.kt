@@ -50,6 +50,12 @@ enum class BrandLogo(@DrawableRes val res: Int, val mono: Boolean) {
     Qwen(R.drawable.logo_qwen, mono = false),
     XAI(R.drawable.logo_xai, mono = true),
     Grok(R.drawable.logo_grok, mono = true),
+    Muse(R.drawable.logo_muse, mono = false),
+    Glm(R.drawable.logo_glm, mono = false),
+    MiMo(R.drawable.logo_mimo, mono = true),
+    MiniMax(R.drawable.logo_minimax, mono = false),
+    Kimi(R.drawable.logo_kimi, mono = true),
+    Nemotron(R.drawable.logo_nemotron, mono = false),
 
     // Services the agent can use (Settings → Integrations). Netlify's mark is from Material Icon Theme (MIT).
     Firecrawl(R.drawable.logo_firecrawl, mono = false),
@@ -249,6 +255,12 @@ fun providerLogo(name: String, baseUrl: String, onDevice: Boolean): BrandLogo? {
         "mistral" in n -> BrandLogo.Mistral
         "x.ai" in n || "xai" in n || "grok" in n -> BrandLogo.XAI
         "dashscope" in n || "qwen" in n -> BrandLogo.Qwen
+        "muse" in n -> BrandLogo.Muse
+        "zhipu" in n || "chatglm" in n || "glm" in n -> BrandLogo.Glm
+        "mimo" in n || "xiaomi" in n -> BrandLogo.MiMo
+        "minimax" in n -> BrandLogo.MiniMax
+        "moonshot" in n || "kimi" in n -> BrandLogo.Kimi
+        "nvidia" in n || "nemotron" in n -> BrandLogo.Nemotron
         "ollama" in n || ":11434" in n -> BrandLogo.Ollama
         "lm studio" in n || "lmstudio" in n || ":1234" in n -> BrandLogo.LmStudio
         "openai" in n || "chatgpt" in n -> BrandLogo.OpenAI
@@ -267,6 +279,7 @@ fun modelLogo(model: String): BrandLogo? {
     val m = model.trim().lowercase()
     if (m.isEmpty()) return null
     return when {
+        "muse" in m -> BrandLogo.Muse
         "claude" in m -> BrandLogo.Claude
         "deepseek" in m -> BrandLogo.DeepSeek
         "gemma" in m -> BrandLogo.Gemma
@@ -274,6 +287,11 @@ fun modelLogo(model: String): BrandLogo? {
         "grok" in m -> BrandLogo.Grok
         listOf("mistral", "mixtral", "codestral", "ministral", "pixtral", "magistral", "devstral").any { it in m } -> BrandLogo.Mistral
         "qwen" in m || "qwq" in m -> BrandLogo.Qwen
+        "glm" in m || "chatglm" in m -> BrandLogo.Glm
+        "mimo" in m -> BrandLogo.MiMo
+        "minimax" in m || "abab" in m -> BrandLogo.MiniMax
+        "kimi" in m || "moonshot" in m -> BrandLogo.Kimi
+        "nemotron" in m -> BrandLogo.Nemotron
         "llama" in m -> BrandLogo.Meta
         "gpt" in m || m.startsWith("openai/") || OPENAI_REASONING.containsMatchIn(m) ||
             m.startsWith("dall-e") || m.startsWith("text-embedding") || m.startsWith("whisper") -> BrandLogo.OpenAI

@@ -20,7 +20,12 @@ class ProviderLogosTest {
         assertEquals(BrandLogo.DeepSeek, modelLogo("deepseek-r1-distill-llama-70b"))
         assertEquals(BrandLogo.Mistral, modelLogo("mixtral-8x7b"))
         assertEquals(BrandLogo.Grok, modelLogo("grok-4"))
-        assertNull(modelLogo("moonshotai/kimi-k2-instruct"))
+        assertEquals(BrandLogo.Muse, modelLogo("muse-spark-1.3"))
+        assertEquals(BrandLogo.Glm, modelLogo("glm-4.6"))
+        assertEquals(BrandLogo.MiMo, modelLogo("mimo-v2.6-flash-free"))
+        assertEquals(BrandLogo.MiniMax, modelLogo("minimax-m2"))
+        assertEquals(BrandLogo.Kimi, modelLogo("moonshotai/kimi-k2-instruct"))
+        assertEquals(BrandLogo.Nemotron, modelLogo("nemotron-3.5-lightning-free"))
         assertNull(modelLogo(""))
     }
 
@@ -34,6 +39,8 @@ class ProviderLogosTest {
         assertEquals(BrandLogo.OpenRouter, providerLogo("OpenRouter", "https://openrouter.ai/api/v1", false))
         assertEquals(BrandLogo.Ollama, providerLogo("Local", "http://192.168.1.5:11434/v1", false))
         assertEquals(BrandLogo.LmStudio, providerLogo("LM Studio", "http://localhost:1234/v1", false))
+        assertEquals(BrandLogo.Kimi, providerLogo("Moonshot", "https://api.moonshot.ai/v1", false))
+        assertEquals(BrandLogo.Glm, providerLogo("Zhipu", "https://open.bigmodel.cn/api/paas/v4", false))
         assertNull(providerLogo("My box", "https://example.com/v1", false))
         assertNull(providerLogo("Gemma", "", true))
     }

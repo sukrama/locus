@@ -3,7 +3,9 @@
 ## Provider and model logos (`src/main/res/drawable/logo_*.xml`)
 
 Converted from **LobeHub Icons** (https://github.com/lobehub/lobe-icons), npm package
-`@lobehub/icons-static-svg` 1.101.0
+`@lobehub/icons-static-svg` 1.101.0, except `logo_muse`, `logo_glm`, `logo_mimo`,
+`logo_minimax`, `logo_kimi` and `logo_nemotron`, converted the same way from version 1.107.0
+(sha256 `c3f6dd8001621c8e576f2b718cb0a2cea5ea988118b17b80d6a9fc95ee4ab225`)
 (https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.101.0.tgz,
 sha256 `5742ae702372ca7ba26c8166a9a860657cb3fe180e3f30abbd9cf0e7d1a88c76`), files under `icons/`.
 The package's `package.json` declares `"license": "MIT"`, and the repository's licence is at
