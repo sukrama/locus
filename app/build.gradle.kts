@@ -146,11 +146,6 @@ android {
     packaging {
         resources {
             excludes.add("/META-INF/{AL2.0,LGPL2.1}")
-            // ARSCLib bundles desktop stubs of framework classes (android.util.AttributeSet,
-            // org.xmlpull.v1.*). Left in, they shadow/confuse the real framework classes and
-            // Compose vector loading crashes at startup.
-            excludes.add("android/**")
-            excludes.add("org/xmlpull/**")
             // Jakarta Mail, Jakarta Activation and jakarta.inject all ship these; Angus Mail's Android notes say pick one.
             pickFirsts.add("META-INF/LICENSE.md")
             pickFirsts.add("META-INF/NOTICE.md")
@@ -308,4 +303,51 @@ dependencies {
     kspAndroidTest(libs.hilt.compiler)
     androidTestUtil(libs.androidx.test.orchestrator)
     androidTestUtil(libs.androidx.test.services)
+}
+
+// ARSCLib bundles desktop stubs of framework classes (android.util.AttributeSet,
+// android.content.res.XmlResourceParser, org.xmlpull.v1.*). In the APK they collide with the real
+// framework classes and Compose vector loading crashes at startup, so strip them from every jar.
+abstract class StripFrameworkStubs : TransformAction<TransformParameters.None> {
+    @get:InputArtifact
+    abstract val inputArtifact: Provider<FileSystemLocation>
+
+    override fun transform(outputs: TransformOutputs) {
+        val input = inputArtifact.get().asFile
+        val output = outputs.file(input.name)
+        java.util.zip.ZipInputStream(input.inputStream().buffered()).use { zip ->
+            java.util.zip.ZipOutputStream(output.outputStream().buffered()).use { out ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    if (!entry.name.startsWith("android/") && !entry.name.startsWith("org/xmlpull/")) {
+                        out.putNextEntry(java.util.zip.ZipEntry(entry.name))
+                        zip.copyTo(out)
+                        out.closeEntry()
+                    }
+                    entry = zip.nextEntry
+                }
+            }
+        }
+    }
+}
+
+val frameworkStubsStripped = Attribute.of("locus.frameworkStubsStripped", Boolean::class.javaObjectType)
+
+dependencies {
+    attributesSchema {
+        attribute(frameworkStubsStripped)
+    }
+    artifactTypes.getByName("jar") {
+        attributes.attribute(frameworkStubsStripped, false)
+    }
+    registerTransform(StripFrameworkStubs::class) {
+        from.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "jar")
+            .attribute(frameworkStubsStripped, false)
+        to.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "jar")
+            .attribute(frameworkStubsStripped, true)
+    }
+}
+
+configurations.configureEach {
+    attributes.attribute(frameworkStubsStripped, true)
 }
