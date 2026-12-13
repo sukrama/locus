@@ -30,6 +30,10 @@ dev.locus.core.ondevice.gguf.LlamaNative
 dev.locus.core.ondevice.gguf.LlamaNativeException
 dev.locus.core.ondevice.gguf.LlamaNative$Sink
 
+# The APK tools' liblocusnative.so binds its native methods by class and method name,
+# Java_dev_locus_core_native_JniNativeEngine_* (core/native/consumer-rules.pro).
+dev.locus.core.native.JniNativeEngine
+
 # The terminal's libtermux.so binds its native methods by class and method name,
 # Java_com_termux_terminal_JNI_* (core/terminal/consumer-rules.pro).
 com.termux.terminal.JNI

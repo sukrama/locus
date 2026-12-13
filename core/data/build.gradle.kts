@@ -16,6 +16,8 @@ dependencies {
     api(projects.core.agent)
     api(projects.core.browser)
     api(projects.core.linux)
+    // Capstone/Keystone JNI engine for the APK tools' native phase (docs/design/apk-tools.md).
+    implementation(projects.core.native)
     api(projects.core.ondevice)
     api(projects.core.model)
     implementation(projects.core.database)

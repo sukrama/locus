@@ -49,10 +49,17 @@ fun interface SyntaxCheck {
  * existing files need a read first; [changes] is told about every path a tool changes, for the
  * chat's changes card and undo.
  */
-fun workspaceTools(ws: Workspace, syntaxCheck: SyntaxCheck? = null, reads: FileReads = FileReads(), changes: ChangeRecorder? = null): List<Tool> = listOf(
+fun workspaceTools(
+    ws: Workspace,
+    syntaxCheck: SyntaxCheck? = null,
+    reads: FileReads = FileReads(),
+    changes: ChangeRecorder? = null,
+    // Capstone/Keystone over JNI (core/native), passed in like the syntax check: this module is plain JVM.
+    nativeEngine: dev.locus.core.agent.tools.apk.NativeEngine? = null,
+): List<Tool> = listOf(
     ListFiles(ws), ReadFile(ws, reads), SearchFiles(ws), FindFiles(ws), WriteFile(ws, reads, syntaxCheck), EditFile(ws, reads, syntaxCheck), MultiEdit(ws, reads, syntaxCheck),
     MovePath(ws), CopyPath(ws), DeletePath(ws), MakeDirectory(ws),
-).onEach { it.recorder = changes } + codeTools(ws) + dev.locus.core.agent.tools.apk.apkTools(ws)
+).onEach { it.recorder = changes } + codeTools(ws) + dev.locus.core.agent.tools.apk.apkTools(ws, nativeEngine)
 
 /** A path a tool changed, with where its earlier state is kept (see [FileChange]). */
 internal data class Touched(val path: String, val existedBefore: Boolean, val beforeTrashId: String?, val isDirectory: Boolean = false)

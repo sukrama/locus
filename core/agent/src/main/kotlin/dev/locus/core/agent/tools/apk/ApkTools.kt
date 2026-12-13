@@ -17,28 +17,34 @@ import java.io.File
 
 /**
  * The APK tools (docs/design/apk-tools.md): read an Android app package (APK) from the workspace —
- * its manifest, entries, resources and dex code — without installing it, and edit a copy into a
- * new signed APK. The twelve read tools are [ToolRisk.READ] observations allowed by default; the
- * six edit tools are [ToolRisk.WRITE] and ask before they act, and the original APK is never
- * overwritten. Found on demand: they are in [dev.locus.core.agent.ToolDiscovery.DISCOVERY_ONLY].
+ * its manifest, entries, resources, dex code and native libraries — without installing it, and
+ * edit a copy into a new signed APK. The read tools are [ToolRisk.READ] observations allowed by
+ * default; the edit tools are [ToolRisk.WRITE] and ask before they act, and the original APK is
+ * never overwritten. Found on demand: they are in [dev.locus.core.agent.ToolDiscovery.DISCOVERY_ONLY].
+ * Disassembly and assembly come from [NativeEngine] (Capstone/Keystone over JNI in core/native),
+ * passed in because this module is plain JVM; without it those tools refuse explicitly.
  *
  * One [ApkSessions] is shared by the tools: apk_open starts a read session, apk_edit_open an edit
  * session, and long results page through apk_continue instead of flooding the context.
  */
-fun apkTools(ws: Workspace): List<Tool> {
-    val sessions = ApkSessions()
+fun apkTools(ws: Workspace, engine: NativeEngine? = null): List<Tool> {
+    val sessions = ApkSessions(engine)
     return listOf(
         ApkOpen(ws, sessions), ApkListAvailable(ws), ApkList(sessions), ApkSearch(sessions),
         ApkReadText(sessions), ApkReadBytes(sessions), ApkResourceRead(sessions),
         ApkDexOutlineClass(sessions), ApkDexXref(sessions), ApkResourceXref(sessions),
+        ApkNativeInspect(sessions), ApkNativeReadItems(sessions), ApkNativeMapAddress(sessions),
+        ApkNativeXref(sessions, engine), ApkNativeDisassemble(sessions, engine),
+        ApkNativeFunctionCfg(sessions, engine),
         ApkContinue(sessions), ApkClose(sessions),
         ApkEditOpen(ws, sessions), ApkEditText(sessions), ApkEditResource(sessions),
-        ApkPatchBytes(sessions), ApkEditCheck(sessions), ApkBuild(ws, sessions),
+        ApkPatchBytes(sessions), ApkNativePatchInstructions(sessions),
+        ApkNativePatchString(sessions), ApkEditCheck(sessions), ApkBuild(ws, sessions),
     )
 }
 
 /** Open sessions and pending result pages, keyed by the ids handed to the model. */
-internal class ApkSessions {
+internal class ApkSessions(private val engine: NativeEngine? = null) {
     private val sessions = LinkedHashMap<String, ApkSession>()
     private val editSessions = LinkedHashMap<String, ApkEditSession>()
     private val pages = LinkedHashMap<String, List<String>>()
@@ -78,7 +84,7 @@ internal class ApkSessions {
             oldest.close(); editSessions.remove(oldest.id)
         }
         val id = "edit-${nextEditSession++}"
-        val session = ApkEditSession(id, displayPath, file, ApkSession(id, displayPath, file))
+        val session = ApkEditSession(id, displayPath, file, ApkSession(id, displayPath, file), engine)
         editSessions[id] = session
         return session
     }
@@ -164,7 +170,8 @@ private class ApkOpen(private val ws: Workspace, sessions: ApkSessions) : ApkToo
         "Open an Android app package (APK) from the workspace and inspect it without installing: package, label, " +
             "version, SDK levels, permissions, components, dex files and native libraries. Start here, then use " +
             "apk_list, apk_search, apk_read_text (AndroidManifest.xml decodes to readable XML), apk_read_bytes, " +
-            "apk_resource_read, apk_dex_outline_class, apk_dex_xref and apk_resource_xref on the session. " +
+            "apk_resource_read, apk_dex_outline_class, apk_dex_xref, apk_resource_xref and the apk_native_* " +
+            "tools (inspect, disassemble and cross-reference its .so libraries) on the session. " +
             "The APK file is never changed.",
         ObjectSchema().string("path", "Workspace path of the .apk file, such as \"downloads/app.apk\".").build(),
     )
@@ -449,6 +456,168 @@ private class ApkClose(sessions: ApkSessions) : ApkTool(sessions) {
         withContext(Dispatchers.IO) { ToolResult(sessions.close(args.str("session"))) }
 }
 
+
+private abstract class ApkNativeTool(sessions: ApkSessions) : ApkTool(sessions) {
+    protected fun library(args: JsonObject): String = arg(args, "library")
+
+    protected fun maxResults(args: JsonObject): Int {
+        val max = args.int("max_results") ?: 200
+        if (max !in 1..ApkSession.MAX_SEARCH_RESULTS) {
+            throw ToolException("max_results must be between 1 and ${ApkSession.MAX_SEARCH_RESULTS}, not $max.")
+        }
+        return max
+    }
+}
+
+private class ApkNativeInspect(sessions: ApkSessions) : ApkNativeTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_INSPECT,
+        "Inspect one native library (.so) in the open APK: ELF architecture and ABI, sections, segments, " +
+            "needed libraries, exported/imported dynamic symbols, JNI entry points, build-id, whether it is " +
+            "stripped, and how many functions were found. Start here for native code, then " +
+            "apk_native_read_items, apk_native_disassemble and apk_native_xref.",
+        ObjectSchema()
+            .string("library", "Library entry or name, such as \"lib/arm64-v8a/libfoo.so\", \"libfoo.so\" or \"foo\".")
+            .string("session", "Session id from apk_open; omit for the most recently opened APK.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "Inspect native library ${args.str("library") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult =
+        result { sessions.session(args.str("session")).nativeInspect(library(args)) }
+}
+
+private class ApkNativeReadItems(sessions: ApkSessions) : ApkNativeTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_READ_ITEMS,
+        "List items of one native library in the open APK. kind=strings: printable strings with addresses. " +
+            "kind=symbols: symbols with address, size and kind. kind=relocations: relocation entries. " +
+            "kind=functions: functions found from symbols, .eh_frame and .ARM.exidx. Narrow with contains; " +
+            "long lists page through apk_continue.",
+        ObjectSchema()
+            .string("library", "Library entry or name, such as \"lib/arm64-v8a/libfoo.so\" or \"foo\".")
+            .string("kind", "strings, symbols, relocations or functions.")
+            .string("contains", "Only items whose text contains this (case-insensitive).", required = false)
+            .integer("max_results", "Most items to return, 1 to ${ApkSession.MAX_SEARCH_RESULTS}. Default 200.")
+            .string("session", "Session id from apk_open; omit for the most recently opened APK.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) =
+        "List ${args.str("kind") ?: "items"} of native library ${args.str("library") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val kind = arg(args, "kind").lowercase()
+        if (kind !in KINDS) throw ToolException("kind must be one of ${KINDS.joinToString()}, not '$kind'.")
+        val max = maxResults(args)
+        return result {
+            sessions.session(args.str("session")).nativeReadItems(library(args), kind, args.str("contains"), max)
+        }
+    }
+
+    companion object {
+        private val KINDS = setOf("strings", "symbols", "relocations", "functions")
+    }
+}
+
+private class ApkNativeMapAddress(sessions: ApkSessions) : ApkNativeTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_MAP_ADDRESS,
+        "Map between virtual address and file offset in one native library of the open APK, naming the " +
+            "section, segment, containing symbol and any string there. Give exactly one of address " +
+            "(virtual address, 0x1234) or offset (file offset).",
+        ObjectSchema()
+            .string("library", "Library entry or name, such as \"lib/arm64-v8a/libfoo.so\" or \"foo\".")
+            .string("address", "Virtual address, such as \"0x4a10\".", required = false)
+            .string("offset", "File offset, such as \"0x3a10\".", required = false)
+            .string("session", "Session id from apk_open; omit for the most recently opened APK.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "Map address in native library ${args.str("library") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult = result {
+        sessions.session(args.str("session")).nativeMapAddress(library(args), args.str("address"), args.str("offset"))
+    }
+}
+
+private class ApkNativeXref(sessions: ApkSessions, private val engine: NativeEngine?) : ApkNativeTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_XREF,
+        "Cross-references in one native library of the open APK: who branches/calls a symbol or address, and " +
+            "who references a string or data address (adrp pairs on ARM64, rip-relative on x86_64, literal " +
+            "loads on ARM32), plus relocation/GOT references. Target is a symbol name, \"string:exact text\", " +
+            "or an address (0x1234). Indirect calls through registers are not found; the result says so.",
+        ObjectSchema()
+            .string("library", "Library entry or name, such as \"lib/arm64-v8a/libfoo.so\" or \"foo\".")
+            .string("target", "Symbol name, string:exact text, or address such as \"0x4a10\".")
+            .integer("max_results", "Most sites to return, 1 to ${ApkSession.MAX_SEARCH_RESULTS}. Default 200.")
+            .string("session", "Session id from apk_open; omit for the most recently opened APK.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "Native xref ${args.str("target") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val target = arg(args, "target")
+        val max = maxResults(args)
+        return result { sessions.session(args.str("session")).nativeXref(engine, library(args), target, max) }
+    }
+}
+
+private class ApkNativeDisassemble(sessions: ApkSessions, private val engine: NativeEngine?) : ApkNativeTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_DISASSEMBLE,
+        "Disassemble native code in one library of the open APK (ARM64, ARM32 ARM/Thumb, x86_64) at a symbol " +
+            "name or address, with branch targets, symbol names and string references annotated. On ARM32 the " +
+            "ARM/Thumb mode comes from the symbol or containing function; when it cannot be determined the " +
+            "tool refuses and asks for mode instead of guessing.",
+        ObjectSchema()
+            .string("library", "Library entry or name, such as \"lib/arm64-v8a/libfoo.so\" or \"foo\".")
+            .string("target", "Symbol name such as \"JNI_OnLoad\", or address such as \"0x4a10\".")
+            .integer("count", "Instructions to decode, 1 to 2000. Default 64.")
+            .string("mode", "ARM32 only: arm, thumb or auto (default auto).", required = false)
+            .string("session", "Session id from apk_open; omit for the most recently opened APK.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "Disassemble ${args.str("target") ?: "…"} in ${args.str("library") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val target = arg(args, "target")
+        val count = args.int("count") ?: 64
+        if (count !in 1..2000) throw ToolException("count must be between 1 and 2000, not $count.")
+        return result {
+            sessions.session(args.str("session")).nativeDisassemble(engine, library(args), target, count, args.str("mode"))
+        }
+    }
+}
+
+private class ApkNativeFunctionCfg(sessions: ApkSessions, private val engine: NativeEngine?) : ApkNativeTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_FUNCTION_CFG,
+        "The control-flow graph of one native function in the open APK: basic blocks with their instructions " +
+            "and edges (branch, fallthrough, return, indirect). Give a symbol name or address; the function's " +
+            "extent must be known from a symbol size, .eh_frame or .ARM.exidx.",
+        ObjectSchema()
+            .string("library", "Library entry or name, such as \"lib/arm64-v8a/libfoo.so\" or \"foo\".")
+            .string("target", "Function symbol name or address, such as \"JNI_OnLoad\" or \"0x4a10\".")
+            .string("mode", "ARM32 only: arm, thumb or auto (default auto).", required = false)
+            .string("session", "Session id from apk_open; omit for the most recently opened APK.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) = "CFG of ${args.str("target") ?: "…"} in ${args.str("library") ?: "…"}"
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val target = arg(args, "target")
+        return result {
+            sessions.session(args.str("session")).nativeFunctionCfg(engine, library(args), target, args.str("mode"))
+        }
+    }
+}
+
 /** The phase 3 edit tools: they change a copy of an APK, so they ask before they act. */
 private abstract class ApkEditTool(sessions: ApkSessions) : ApkTool(sessions) {
     override val risk = ToolRisk.WRITE
@@ -460,7 +629,8 @@ private class ApkEditOpen(private val ws: Workspace, sessions: ApkSessions) : Ap
         ApkTools.EDIT_OPEN,
         "Start editing an Android app package (APK) from the workspace. Edits accumulate on a copy; the original " +
             "file is never changed. Then apk_edit_text (manifest and other binary XML, plain text entries), " +
-            "apk_edit_resource (resource values), apk_patch_bytes (raw bytes), apk_edit_check to validate, and " +
+            "apk_edit_resource (resource values), apk_patch_bytes (raw bytes), apk_native_patch_instructions " +
+            "and apk_native_patch_string (native code and strings), apk_edit_check to validate, and " +
             "apk_build to write a new aligned, signed APK. Inspect first with apk_open and the read tools.",
         ObjectSchema().string("path", "Workspace path of the .apk file to edit, such as \"downloads/app.apk\".").build(),
     )
@@ -605,5 +775,71 @@ private class ApkBuild(private val ws: Workspace, sessions: ApkSessions) : ApkEd
         // The signing key lives beside the workspace in app-private storage, never inside it.
         val keyDir = File(ws.base.parentFile ?: ws.base, ".locus-apk-signing")
         session.build(output, ws.relative(output), keyDir)
+    }
+}
+
+private class ApkNativePatchInstructions(sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_PATCH_INSTRUCTIONS,
+        "Assemble instructions (Keystone) and patch them into a native library of the APK being edited, at a " +
+            "symbol name or virtual address, or a file offset. The assembled bytes replace exactly their own " +
+            "length, or 'length' bytes padded with NOPs. expected_hex guards the bytes currently there. " +
+            "Examples: \"mov w0, #1; ret\" (ARM64), \"mov r0, #1; bx lr\" (ARM), \"mov eax, 1; ret\" (x86_64). " +
+            "Disassemble the spot first with apk_native_disassemble; the original APK is never changed.",
+        ObjectSchema()
+            .string("entry", "Native library entry, such as \"lib/arm64-v8a/libfoo.so\".")
+            .string("address", "Symbol name or virtual address such as \"0x4a10\".", required = false)
+            .string("offset", "File offset such as \"0x3a10\", instead of address.", required = false)
+            .string("assembly", "Assembly text, statements separated by ';' or newlines.")
+            .string("mode", "ARM32 only: arm, thumb or auto (default auto).", required = false)
+            .integer("length", "Slot size in bytes when longer than the assembled code; the rest is NOP padding.")
+            .string("expected_hex", "Bytes expected there now, as hex; the patch refuses if they differ.", required = false)
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) =
+        "Patch instructions in ${args.str("entry") ?: "…"}: \"${args.str("assembly") ?: "…"}\""
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val entry = arg(args, "entry")
+        val assembly = arg(args, "assembly")
+        return result {
+            sessions.editSession(args.str("session")).patchInstructions(
+                entry, args.str("address"), args.str("offset"), assembly,
+                args.str("mode"), args.int("length"), args.str("expected_hex"),
+            )
+        }
+    }
+}
+
+private class ApkNativePatchString(sessions: ApkSessions) : ApkEditTool(sessions) {
+    override val spec = ToolSpec(
+        ApkTools.NATIVE_PATCH_STRING,
+        "Patch a string in a native library of the APK being edited, in place. Give find (the exact current " +
+            "string) or address (where it starts), and replace. The replacement must fit the original string's " +
+            "slot including its NUL terminator; the rest is NUL-padded and nothing else in the library moves. " +
+            "A longer replacement is refused. Find strings with apk_native_read_items kind=strings.",
+        ObjectSchema()
+            .string("entry", "Native library entry, such as \"lib/arm64-v8a/libfoo.so\".")
+            .string("find", "Exact current string text.", required = false)
+            .string("address", "Virtual address where the string starts, such as \"0x4a10\".", required = false)
+            .string("replace", "Replacement text; must fit the original slot.")
+            .integer("occurrence", "Which occurrence of find to patch, 1-based, when it occurs more than once.")
+            .string("session", "Edit session id from apk_edit_open; omit for the most recent.", required = false)
+            .build(),
+    )
+
+    override fun describe(args: JsonObject) =
+        "Patch string in ${args.str("entry") ?: "…"}: \"${args.str("find") ?: args.str("address") ?: "…"}\" -> \"${args.str("replace") ?: "…"}\""
+
+    override suspend fun execute(args: JsonObject): ToolResult {
+        val entry = arg(args, "entry")
+        val replace = args.str("replace") ?: throw ToolException("Missing 'replace'.")
+        return result {
+            sessions.editSession(args.str("session")).patchString(
+                entry, args.str("find"), args.str("address"), replace, args.int("occurrence"),
+            )
+        }
     }
 }

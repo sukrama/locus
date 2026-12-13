@@ -19,6 +19,10 @@ import com.android.tools.smali.dexlib2.immutable.value.ImmutableIntEncodedValue
 import com.android.tools.smali.dexlib2.writer.io.MemoryDataStore
 import com.android.tools.smali.dexlib2.writer.pool.DexPool
 import dev.locus.core.agent.tools.Workspace
+import dev.locus.core.agent.tools.apk.NativeArch
+import dev.locus.core.agent.tools.apk.NativeEngine
+import dev.locus.core.agent.tools.apk.NativeInsn
+import dev.locus.core.agent.tools.apk.NativeMode
 import dev.locus.core.agent.tools.apk.apkTools
 import dev.locus.core.model.ApkTools
 import dev.locus.core.model.ToolCapability
@@ -47,10 +51,11 @@ import kotlin.test.assertTrue
 class ApkToolsTest {
     private val base: File = Files.createTempDirectory("locus-apk").toFile()
     private val ws = Workspace(File(base, "workspace"), File(base, "trash"))
-    private val tools = apkTools(ws).associateBy { it.spec.name }
+    private val tools = apkTools(ws, FakeNativeEngine).associateBy { it.spec.name }
 
     init {
         writeApk(File(ws.base, "sample.apk"))
+        writeNativeApk(File(ws.base, "native.apk"))
         writeDexApk(File(ws.base, "dex.apk"))
         // Enough entries that apk_list pages through apk_continue.
         writeApk(File(ws.base, "many.apk"), extraEntries = 600)
@@ -354,6 +359,278 @@ class ApkToolsTest {
             pos = (dataStart + u32(pos + 18)).toInt()
         }
         error("entry $name not found")
+    }
+
+    /**
+     * A deterministic stand-in for Capstone/Keystone: decodes the synthetic code words the ELF
+     * builder writes and assembles the few forms the patch test uses. The real engine is
+     * verified against real libraries in the design doc's harness notes.
+     */
+    private object FakeNativeEngine : NativeEngine {
+        override fun disassemble(
+            arch: NativeArch, mode: NativeMode, bytes: ByteArray, address: Long, count: Int,
+        ): List<NativeInsn> {
+            val size = if (mode == NativeMode.THUMB) 2 else 4
+            val out = mutableListOf<NativeInsn>()
+            var at = 0
+            while (at + size <= bytes.size && out.size < count) {
+                val word = (0 until size).fold(0L) { acc, i ->
+                    acc or ((bytes[at + i].toLong() and 0xff) shl (8 * i))
+                }
+                val (mnemonic, operands) = when {
+                    arch == NativeArch.ARM64 && word == 0xd65f03c0L -> "ret" to ""
+                    arch == NativeArch.ARM64 && word and 0xfc000000L == 0x94000000L -> {
+                        val imm = ((word and 0x3ffffffL) shl 38) shr 36
+                        "bl" to "#0x${(address + at + imm).toString(16)}"
+                    }
+                    arch == NativeArch.ARM64 && word and 0x9f000000L == 0x90000000L -> {
+                        val imm21 = (((word shr 5) and 0x7ffff) shl 2) or ((word shr 29) and 3)
+                        val page = ((address + at) and 0xfffL.inv()) + ((imm21 shl 43) shr 31)
+                        "adrp" to "x0, #0x${page.toString(16)}"
+                    }
+                    arch == NativeArch.ARM64 && word and 0xff000000L == 0x91000000L ->
+                        "add" to "x0, x0, #0x${((word shr 10) and 0xfff).toString(16)}"
+                    mode == NativeMode.THUMB && word == 0x4770L -> "bx" to "lr"
+                    mode == NativeMode.ARM && word == 0xe12fff1eL -> "bx" to "lr"
+                    else -> "nop" to ""
+                }
+                out += NativeInsn(address + at, size, mnemonic, operands, bytes.copyOfRange(at, at + size))
+                at += size
+            }
+            if (out.isEmpty()) throw IllegalArgumentException("nothing decoded")
+            return out
+        }
+
+        override fun assemble(arch: NativeArch, mode: NativeMode, assembly: String, address: Long): ByteArray =
+            when {
+                arch == NativeArch.ARM64 && assembly == "mov w0, #7; ret" ->
+                    byteArrayOf(0xe0.toByte(), 0x00, 0x80.toByte(), 0x52, 0xc0.toByte(), 0x03, 0x5f, 0xd6.toByte())
+                mode == NativeMode.THUMB && assembly == "movs r0, #7; bx lr" ->
+                    byteArrayOf(0x07, 0x20, 0x70, 0x47)
+                else -> throw IllegalArgumentException("Invalid mnemonic (fake engine)")
+            }
+    }
+
+    /** Little-endian ELF writer for the synthetic native libraries. */
+    private class ElfBuilder(val is64: Boolean, val machine: Int) {
+        val bytes = mutableListOf<Byte>()
+        fun pad(to: Int) { while (bytes.size < to) bytes += 0 }
+        fun u8(v: Int) { bytes += v.toByte() }
+        fun u16(v: Int) { u8(v); u8(v shr 8) }
+        fun u32(v: Long) { for (i in 0 until 4) u8((v shr (8 * i)).toInt()) }
+        fun u64(v: Long) { for (i in 0 until 8) u8((v shr (8 * i)).toInt()) }
+        fun word(v: Long) { if (is64) u64(v) else u32(v) }
+        fun raw(data: ByteArray) { data.forEach { bytes += it } }
+        fun build(): ByteArray = bytes.toByteArray()
+    }
+
+    /**
+     * native.apk: an ARM64 library whose check() adrp-references "premium mode" and calls
+     * helper(), plus an ARM32 library with a Thumb function and an unlabelled code address.
+     */
+    private fun writeNativeApk(file: File) {
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun entry(name: String, data: ByteArray) {
+                zip.putNextEntry(ZipEntry(name)); zip.write(data); zip.closeEntry()
+            }
+            entry("AndroidManifest.xml", "<manifest package=\"com.example.native\"/>".toByteArray())
+            entry("lib/arm64-v8a/libcheck.so", arm64Library())
+            entry("lib/armeabi-v7a/libthumb.so", arm32Library())
+        }
+    }
+
+    private fun arm64Library(): ByteArray {
+        // Layout: ehdr+phdr 0x00, .dynstr 0x100, .dynsym 0x180, .rodata 0x200 ("premium mode"),
+        // .text 0x1000 (check at 0x1000, helper at 0x1020), .shstrtab 0x1100, sections 0x1200.
+        val dynstr = "\u0000check\u0000helper\u0000libcheck.so\u0000".toByteArray(Charsets.UTF_8)
+        val shstr = "\u0000.dynstr\u0000.dynsym\u0000.rodata\u0000.text\u0000.shstrtab\u0000"
+            .toByteArray(Charsets.UTF_8)
+        val b = ElfBuilder(is64 = true, machine = 183)
+        b.raw(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 2, 1, 1, 0))
+        b.pad(16)
+        b.u16(3); b.u16(183); b.u32(1) // type, machine, version
+        b.u64(0); b.u64(64); b.u64(0x1200) // entry, phoff, shoff
+        b.u32(0); b.u16(64); b.u16(56); b.u16(1); b.u16(64); b.u16(6); b.u16(5)
+        // One PT_LOAD covering the file.
+        b.u32(1); b.u32(5); b.u64(0); b.u64(0); b.u64(0); b.u64(0x1400); b.u64(0x1400); b.u64(0x1000)
+        b.pad(0x100); b.raw(dynstr)
+        b.pad(0x180)
+        fun symbol(name: Int, info: Int, value: Long, size: Long) {
+            b.u32(name.toLong()); b.u8(info); b.u8(0); b.u16(4); b.u64(value); b.u64(size)
+        }
+        symbol(0, 0, 0, 0)
+        symbol(1, 0x12, 0x1000, 0x20) // check, global function
+        symbol(7, 0x12, 0x1020, 0x8) // helper
+        b.pad(0x200); b.raw("premium mode\u0000".toByteArray(Charsets.UTF_8))
+        b.pad(0x1000)
+        // check: adrp x0, 0x0 (page of .rodata); add x0, x0, #0x200; bl helper; ret; nops to 0x1020.
+        b.u32(0xf0ffffe0); b.u32(0x91080000); b.u32(0x94000006); b.u32(0xd65f03c0)
+        repeat(4) { b.u32(0xd503201f) }
+        // helper: ret; nop.
+        b.u32(0xd65f03c0); b.u32(0xd503201f)
+        b.pad(0x1100); b.raw(shstr)
+        b.pad(0x1200)
+        fun section(name: Int, type: Int, flags: Long, address: Long, offset: Long, size: Long, link: Int, entsize: Long) {
+            b.u32(name.toLong()); b.u32(type.toLong()); b.u64(flags); b.u64(address); b.u64(offset)
+            b.u64(size); b.u32(link.toLong()); b.u32(0); b.u64(8); b.u64(entsize)
+        }
+        section(0, 0, 0, 0, 0, 0, 0, 0)
+        section(1, 3, 2, 0x100, 0x100, dynstr.size.toLong(), 0, 0) // .dynstr
+        section(9, 11, 2, 0x180, 0x180, 72, 1, 24) // .dynsym
+        section(17, 1, 2, 0x200, 0x200, 13, 0, 0) // .rodata
+        section(25, 1, 6, 0x1000, 0x1000, 0x28, 0, 0) // .text
+        section(31, 3, 0, 0, 0x1100, shstr.size.toLong(), 0, 0) // .shstrtab
+        return b.build()
+    }
+
+    private fun arm32Library(): ByteArray {
+        // ELF32 ARM: .dynstr 0x100, .dynsym 0x140, .text 0x1000 (thumb_fn at 0x1001, 4 bytes),
+        // .shstrtab 0x1100, sections 0x1200. No mapping symbols, so a bare address has no mode.
+        val dynstr = "\u0000thumb_fn\u0000".toByteArray(Charsets.UTF_8)
+        val shstr = "\u0000.dynstr\u0000.dynsym\u0000.text\u0000.shstrtab\u0000".toByteArray(Charsets.UTF_8)
+        val b = ElfBuilder(is64 = false, machine = 40)
+        b.raw(byteArrayOf(0x7f, 'E'.code.toByte(), 'L'.code.toByte(), 'F'.code.toByte(), 1, 1, 1, 0))
+        b.pad(16)
+        b.u16(3); b.u16(40); b.u32(1)
+        b.u32(0); b.u32(52); b.u32(0x1200)
+        b.u32(0x5000000); b.u16(52); b.u16(32); b.u16(1); b.u16(40); b.u16(5); b.u16(4)
+        b.u32(1); b.u32(0); b.u32(0); b.u32(0); b.u32(0x1400); b.u32(0x1400); b.u32(5); b.u32(0x1000)
+        b.pad(0x100); b.raw(dynstr)
+        b.pad(0x140)
+        fun symbol(name: Int, info: Int, value: Long, size: Long) {
+            b.u32(name.toLong()); b.u32(value); b.u32(size); b.u8(info); b.u8(0); b.u16(3)
+        }
+        symbol(0, 0, 0, 0)
+        symbol(1, 0x12, 0x1001, 4) // thumb_fn: Thumb bit set
+        b.pad(0x1000)
+        b.u16(0x2001); b.u16(0x4770) // movs r0, #1; bx lr
+        b.pad(0x1100); b.raw(shstr)
+        b.pad(0x1200)
+        fun section(name: Int, type: Int, flags: Long, address: Long, offset: Long, size: Long, link: Int, entsize: Long) {
+            b.u32(name.toLong()); b.u32(type.toLong()); b.u32(flags); b.u32(address); b.u32(offset)
+            b.u32(size); b.u32(link.toLong()); b.u32(0); b.u32(4); b.u32(entsize)
+        }
+        section(0, 0, 0, 0, 0, 0, 0, 0)
+        section(1, 3, 2, 0x100, 0x100, dynstr.size.toLong(), 0, 0)
+        section(9, 11, 2, 0x140, 0x140, 32, 1, 16)
+        section(17, 1, 6, 0x1000, 0x1000, 4, 0, 0)
+        section(23, 3, 0, 0, 0x1100, shstr.size.toLong(), 0, 0)
+        return b.build()
+    }
+
+    @Test
+    fun `native inspect, items, map, disassemble, xref and cfg`() = runTest {
+        run(ApkTools.OPEN, "path" to "native.apk")
+
+        val inspect = run(ApkTools.NATIVE_INSPECT, "library" to "check")
+        assertFalse(inspect.isError, inspect.content)
+        assertTrue("ELF64 little-endian, ARM64 (AArch64), ABI arm64-v8a" in inspect.content, inspect.content)
+        assertTrue("functions found: 2" in inspect.content, inspect.content)
+        assertTrue(".text" in inspect.content, inspect.content)
+
+        val strings = run(ApkTools.NATIVE_READ_ITEMS, "library" to "libcheck.so", "kind" to "strings")
+        assertTrue("0x200  premium mode" in strings.content, strings.content)
+
+        val functions = run(ApkTools.NATIVE_READ_ITEMS, "library" to "check", "kind" to "functions")
+        assertTrue("0x1000  32  check" in functions.content, functions.content)
+        assertTrue("0x1020  8  helper" in functions.content, functions.content)
+
+        val mapped = run(ApkTools.NATIVE_MAP_ADDRESS, "library" to "check", "address" to "0x1020")
+        assertTrue("virtual address 0x1020 = file offset 0x1020" in mapped.content, mapped.content)
+        assertTrue("inside symbol helper" in mapped.content, mapped.content)
+
+        val unmapped = run(ApkTools.NATIVE_MAP_ADDRESS, "library" to "check", "address" to "0x9000")
+        assertTrue(unmapped.isError && "not mapped" in unmapped.content, unmapped.content)
+
+        val disasm = run(ApkTools.NATIVE_DISASSEMBLE, "library" to "check", "target" to "check", "count" to 4)
+        assertFalse(disasm.isError, disasm.content)
+        assertTrue("adrp x0, #0x0" in disasm.content, disasm.content)
+        assertTrue("\"premium mode\"" in disasm.content, disasm.content)
+        assertTrue("bl #0x1020" in disasm.content && "helper" in disasm.content, disasm.content)
+
+        val xrefString = run(ApkTools.NATIVE_XREF, "library" to "check", "target" to "string:premium mode")
+        assertTrue("adrp+add data reference" in xrefString.content, xrefString.content)
+        assertTrue("in check" in xrefString.content, xrefString.content)
+
+        val xrefHelper = run(ApkTools.NATIVE_XREF, "library" to "check", "target" to "helper")
+        assertTrue("branch/call" in xrefHelper.content, xrefHelper.content)
+
+        val cfg = run(ApkTools.NATIVE_FUNCTION_CFG, "library" to "check", "target" to "check")
+        assertFalse(cfg.isError, cfg.content)
+        assertTrue("basic blocks" in cfg.content, cfg.content)
+        assertTrue("edges:" in cfg.content, cfg.content)
+
+        // ARM32: the Thumb bit on the symbol decides the mode; a bare address refuses to guess.
+        val thumb = run(ApkTools.NATIVE_DISASSEMBLE, "library" to "thumb", "target" to "thumb_fn")
+        assertFalse(thumb.isError, thumb.content)
+        assertTrue("Thumb, from the symbol's Thumb bit" in thumb.content, thumb.content)
+        assertTrue("bx lr" in thumb.content, thumb.content)
+
+        val bare = run(ApkTools.NATIVE_DISASSEMBLE, "library" to "thumb", "target" to "0x1010")
+        assertTrue(bare.isError && "Cannot tell whether" in bare.content, bare.content)
+        val forced = run(
+            ApkTools.NATIVE_DISASSEMBLE, "library" to "thumb", "target" to "0x1010", "mode" to "thumb",
+        )
+        assertFalse(forced.isError, forced.content)
+
+        val missing = run(ApkTools.NATIVE_INSPECT, "library" to "nope")
+        assertTrue(missing.isError && "No native library" in missing.content, missing.content)
+    }
+
+    @Test
+    fun `native patch instructions and string, with guards`() = runTest {
+        run(ApkTools.EDIT_OPEN, "path" to "native.apk")
+
+        val patched = run(
+            ApkTools.NATIVE_PATCH_INSTRUCTIONS, "entry" to "lib/arm64-v8a/libcheck.so",
+            "address" to "check", "assembly" to "mov w0, #7; ret",
+        )
+        assertFalse(patched.isError, patched.content)
+        assertTrue("assembled to e0008052c0035fd6" in patched.content, patched.content)
+
+        val guard = run(
+            ApkTools.NATIVE_PATCH_INSTRUCTIONS, "entry" to "lib/arm64-v8a/libcheck.so",
+            "address" to "helper", "assembly" to "mov w0, #7; ret", "expected_hex" to "deadbeef",
+        )
+        assertTrue(guard.isError && "not the expected" in guard.content, guard.content)
+
+        val badAsm = run(
+            ApkTools.NATIVE_PATCH_INSTRUCTIONS, "entry" to "lib/arm64-v8a/libcheck.so",
+            "address" to "helper", "assembly" to "frobnicate",
+        )
+        assertTrue(badAsm.isError && "Keystone could not assemble" in badAsm.content, badAsm.content)
+
+        val thumbPatch = run(
+            ApkTools.NATIVE_PATCH_INSTRUCTIONS, "entry" to "lib/armeabi-v7a/libthumb.so",
+            "address" to "thumb_fn", "assembly" to "movs r0, #7; bx lr",
+        )
+        assertFalse(thumbPatch.isError, thumbPatch.content)
+        assertTrue("assembled to 07207047" in thumbPatch.content, thumbPatch.content)
+
+        val string = run(
+            ApkTools.NATIVE_PATCH_STRING, "entry" to "lib/arm64-v8a/libcheck.so",
+            "find" to "premium mode", "replace" to "free mode",
+        )
+        assertFalse(string.isError, string.content)
+        assertTrue("NUL-padded" in string.content, string.content)
+
+        val overflow = run(
+            ApkTools.NATIVE_PATCH_STRING, "entry" to "lib/arm64-v8a/libcheck.so",
+            "find" to "free mode", "replace" to "a much longer replacement string",
+        )
+        assertTrue(overflow.isError && "cannot be patched in place" in overflow.content, overflow.content)
+
+        val check = run(ApkTools.EDIT_CHECK)
+        assertTrue("Edit check OK" in check.content, check.content)
+        assertTrue("re-parses as ELF" in check.content, check.content)
+
+        val built = run(ApkTools.BUILD)
+        assertFalse(built.isError, built.content)
+        run(ApkTools.OPEN, "path" to "native-edited.apk")
+        val disasm = run(ApkTools.NATIVE_DISASSEMBLE, "library" to "check", "target" to "check", "count" to 2)
+        assertTrue("e0008052" in disasm.content, disasm.content)
+        val strings = run(ApkTools.NATIVE_READ_ITEMS, "library" to "check", "kind" to "strings")
+        assertTrue("free mode" in strings.content, strings.content)
     }
 
     @Test

@@ -46,6 +46,7 @@ class ApkEditSession internal constructor(
     val displayPath: String,
     private val source: File,
     private val read: ApkSession,
+    private val engine: NativeEngine? = null,
 ) {
     private val replacements = LinkedHashMap<String, ByteArray>()
     private val documents = LinkedHashMap<String, ResXmlDocument>()
@@ -89,7 +90,8 @@ class ApkEditSession internal constructor(
             } else {
                 "no resources.arsc in this APK, "
             } +
-            "plain text entries (apk_edit_text) and raw bytes of any entry (apk_patch_bytes)."
+            "plain text entries (apk_edit_text), raw bytes of any entry (apk_patch_bytes), and native " +
+            "libraries (apk_native_patch_instructions, apk_native_patch_string)."
         lines += "Read first with apk_open/apk_read_text/apk_resource_read; then apk_edit_check, then apk_build. " +
             "The built APK is signed with the Locus signing key, so it installs beside the original only after " +
             "uninstalling it (different signature), unless the package name is changed."
@@ -350,6 +352,212 @@ class ApkEditSession internal constructor(
         )
     }
 
+    /** The ELF of a native entry as currently edited, for the native patch tools. */
+    private fun elfOf(name: String): ElfFile =
+        ElfFile(name, currentBytes(name, MAX_NATIVE_ENTRY_BYTES))
+
+    /**
+     * Assembles [assembly] with Keystone and patches it into a native library at [address]
+     * (a virtual address, or a symbol name) or [offset] (a file offset). The assembled bytes
+     * replace exactly their own length, or [length] bytes padded with NOPs when longer;
+     * [expectedHex] guards the bytes currently there. ARM32 mode follows the symbol/address
+     * rules of the read tools and is never guessed.
+     */
+    @Synchronized
+    fun patchInstructions(
+        name: String,
+        address: String?,
+        offset: String?,
+        assembly: String,
+        modeArg: String?,
+        length: Int?,
+        expectedHex: String?,
+    ): List<String> {
+        checkOpen()
+        if (assembly.isBlank()) throw ApkException("Give the assembly to patch in, such as \"mov w0, #1; ret\".")
+        if ((address == null) == (offset == null)) {
+            throw ApkException("Give exactly one of 'address' (virtual address or symbol) or 'offset' (file offset).")
+        }
+        read.entry(name)
+        val elf = elfOf(name)
+        val arch = elf.arch ?: throw ApkException(
+            "'$name' is machine ${elf.machine}, which the native tools do not assemble for (ARM64, ARM32 and x86_64 only).",
+        )
+        val va: Long
+        val mode: NativeMode
+        val note: String
+        if (address != null) {
+            val code = elf.codeTarget(address, modeArg)
+            va = code.address
+            mode = code.mode
+            note = code.note
+        } else {
+            val fileOffset = parseNumber(offset!!, "offset")
+            va = elf.offsetToVa(fileOffset)
+                ?: throw ApkException(
+                    "Offset ${hex(fileOffset)} in '$name' is not mapped at runtime, so no address can be " +
+                        "given to the assembler. Patch by 'address' instead, or use apk_patch_bytes for unmapped bytes.",
+                )
+            val code = elf.codeTarget(hex(va), modeArg)
+            mode = code.mode
+            note = code.note
+        }
+        val fileOffset = elf.vaToOffset(va)
+            ?: throw ApkException("${hex(va)} is not mapped in '$name'. apk_native_map_address shows the mapped ranges.")
+        val assembled = try {
+            requireEngine(engine).assemble(arch, mode, assembly, va)
+        } catch (e: IllegalArgumentException) {
+            throw ApkException("Keystone could not assemble \"$assembly\" for ${arch.label} at ${hex(va)}: ${e.message}")
+        }
+        if (assembled.isEmpty()) throw ApkException("Keystone assembled \"$assembly\" to no bytes; nothing was patched.")
+        val patchLength = length ?: assembled.size
+        if (patchLength < assembled.size) {
+            throw ApkException(
+                "\"$assembly\" assembles to ${assembled.size} byte(s), which does not fit the $patchLength-byte " +
+                    "slot at ${hex(va)}. Shorten the assembly or give a larger length; nothing was patched.",
+            )
+        }
+        if (patchLength > MAX_PATCH_BYTES) {
+            throw ApkException("A patch is at most $MAX_PATCH_BYTES bytes, not $patchLength. Split it into several calls.")
+        }
+        val nop = when (arch) {
+            NativeArch.ARM64 -> byteArrayOf(0x1f, 0x20, 0x03, 0xd5.toByte())
+            NativeArch.ARM32 -> if (mode == NativeMode.THUMB) byteArrayOf(0x00, 0xbf.toByte())
+                else byteArrayOf(0x00, 0x00, 0xa0.toByte(), 0xe1.toByte())
+            NativeArch.X86_64 -> byteArrayOf(0x90.toByte())
+        }
+        if ((patchLength - assembled.size) % nop.size != 0) {
+            throw ApkException(
+                "Padding ${assembled.size} assembled byte(s) to $patchLength needs whole ${nop.size}-byte NOPs; " +
+                    "choose a length that differs by a multiple of ${nop.size}. Nothing was patched.",
+            )
+        }
+        val patch = assembled + ByteArray(patchLength - assembled.size) { nop[it % nop.size] }
+        val bytes = currentBytes(name, MAX_NATIVE_ENTRY_BYTES).copyOf()
+        val at = fileOffset.toInt()
+        if (at < 0 || at + patch.size > bytes.size) {
+            throw ApkException(
+                "Patch at ${hex(va)} (offset $fileOffset) with ${patch.size} byte(s) does not fit '$name' " +
+                    "(${bytes.size} bytes). Patches replace bytes; they do not grow the entry.",
+            )
+        }
+        val before = bytes.copyOfRange(at, at + patch.size)
+        if (!expectedHex.isNullOrBlank()) {
+            val expected = parseHex(expectedHex, "expected_hex")
+            if (!expected.contentEquals(before)) {
+                throw ApkException(
+                    "Bytes at $name ${hex(va)} are ${before.hexBytes()}, not the expected ${expected.hexBytes()}. " +
+                        "Nothing was patched; disassemble the spot with apk_native_disassemble first.",
+                )
+            }
+        }
+        patch.copyInto(bytes, at)
+        replacements[name] = bytes
+        edits += "apk_native_patch_instructions $name @${hex(va)}: \"$assembly\" -> ${patch.hexBytes()}"
+        return listOf(
+            "Patched $name at ${hex(va)} (offset $fileOffset, $note): \"$assembly\" assembled to " +
+                "${assembled.hexBytes()}" +
+                if (patch.size > assembled.size) ", padded with ${patch.size - assembled.size} NOP byte(s) to ${patch.size}" else "" +
+                ". Was ${before.hexBytes()}.",
+            "Pending edits: ${edits.size}. apk_edit_check validates, apk_build writes the new APK.",
+        )
+    }
+
+    /**
+     * Patches a string in a native library in place. The replacement must fit the original
+     * string's slot (its bytes plus the NUL terminator); the rest of the slot is NUL-padded, so
+     * no other offset in the library moves. A longer replacement is refused, never overflowed.
+     */
+    @Synchronized
+    fun patchString(
+        name: String,
+        find: String?,
+        address: String?,
+        replace: String,
+        occurrence: Int?,
+    ): List<String> {
+        checkOpen()
+        if ((find == null) == (address == null)) {
+            throw ApkException("Give exactly one of 'find' (the exact current string) or 'address' (where the string starts).")
+        }
+        read.entry(name)
+        val elf = elfOf(name)
+        val bytes = currentBytes(name, MAX_NATIVE_ENTRY_BYTES).copyOf()
+        val slotStart: Int
+        val slotLength: Int
+        val current: String
+        if (find != null) {
+            if (find.isEmpty()) throw ApkException("Give a non-empty 'find' string.")
+            val needle = find.toByteArray(Charsets.UTF_8) + 0
+            val hits = mutableListOf<Int>()
+            var from = 0
+            while (true) {
+                val at = indexOfBytes(bytes, needle, from)
+                if (at < 0) break
+                hits += at
+                from = at + 1
+            }
+            if (hits.isEmpty()) {
+                throw ApkException(
+                    "No NUL-terminated string \"$find\" in '$name'. apk_native_read_items kind=strings lists what is there.",
+                )
+            }
+            val chosen = when {
+                occurrence != null -> hits.getOrNull(occurrence - 1)
+                    ?: throw ApkException("Occurrence $occurrence does not exist; \"$find\" occurs ${hits.size} time(s) in '$name'.")
+                hits.size == 1 -> hits[0]
+                else -> throw ApkException(
+                    "\"$find\" occurs ${hits.size} times in '$name' (offsets " +
+                        hits.take(20).joinToString { hex(it.toLong()) } +
+                        "). Give 'occurrence' (1-based) or patch by 'address'; nothing was patched.",
+                )
+            }
+            slotStart = chosen
+            slotLength = needle.size
+            current = find
+        } else {
+            val va = parseNumber(address!!, "address")
+            val fileOffset = elf.vaToOffset(va)
+                ?: throw ApkException("${hex(va)} is not mapped in '$name'. apk_native_map_address shows the mapped ranges.")
+            var end = fileOffset.toInt()
+            while (end < bytes.size && bytes[end] != 0.toByte()) end++
+            if (end >= bytes.size) {
+                throw ApkException("No NUL terminator after ${hex(va)} in '$name'; that does not look like a C string slot.")
+            }
+            slotStart = fileOffset.toInt()
+            slotLength = end - slotStart + 1
+            current = String(bytes, slotStart, slotLength - 1, Charsets.UTF_8)
+        }
+        val replacement = replace.toByteArray(Charsets.UTF_8) + 0
+        if (replacement.size > slotLength) {
+            throw ApkException(
+                "\"$replace\" needs ${replacement.size} byte(s) with its terminator, but the slot holding " +
+                    "\"$current\" is $slotLength byte(s). A longer string cannot be patched in place without " +
+                    "moving every later offset; shorten the replacement. Nothing was patched.",
+            )
+        }
+        replacement.copyInto(bytes, slotStart)
+        for (i in slotStart + replacement.size until slotStart + slotLength) bytes[i] = 0
+        replacements[name] = bytes
+        val va = elf.offsetToVa(slotStart.toLong())
+        edits += "apk_native_patch_string $name @${va?.let { hex(it) } ?: hex(slotStart.toLong())}: \"$current\" -> \"$replace\""
+        return listOf(
+            "Patched string in $name at offset ${hex(slotStart.toLong())}" +
+                (va?.let { " (${hex(it)})" } ?: "") +
+                ": \"$current\" -> \"$replace\" (${replacement.size} of $slotLength slot byte(s) used, rest NUL-padded).",
+            "Pending edits: ${edits.size}. apk_edit_check validates, apk_build writes the new APK.",
+        )
+    }
+
+    private fun indexOfBytes(haystack: ByteArray, needle: ByteArray, from: Int): Int {
+        if (needle.isEmpty() || from > haystack.size - needle.size) return -1
+        outer@ for (i in from..haystack.size - needle.size) {
+            for (j in needle.indices) if (haystack[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
+    }
+
     /** Materialises document/table edits into replacement bytes; returns every replacement. */
     @Synchronized
     internal fun materialise(): Map<String, ByteArray> {
@@ -423,6 +631,14 @@ class ApkEditSession internal constructor(
                         notes += "$name re-parses as dex (${dex.classes.size} classes, header checksums refreshed)."
                     } catch (e: Exception) {
                         problems += "$name does not re-parse as dex: ${e.message}"
+                    }
+                }
+                name.endsWith(".so") && bytes.size >= 64 && bytes[0] == 0x7f.toByte() -> {
+                    try {
+                        val elf = ElfFile(name, bytes)
+                        notes += "$name re-parses as ELF (${elf.arch?.label ?: "machine ${elf.machine}"}, ${bytes.size} bytes)."
+                    } catch (e: ApkException) {
+                        problems += "$name no longer parses as ELF: ${e.message}"
                     }
                 }
                 else -> notes += "$name replaced (${bytes.size} bytes)."
@@ -557,6 +773,7 @@ class ApkEditSession internal constructor(
     companion object {
         private const val MAX_DIFF_LINES = 40
         private const val MAX_PATCH_BYTES = 8192
+        private const val MAX_NATIVE_ENTRY_BYTES = 128L * 1024 * 1024
 
         /** Old JAR/APK signature files; the signing block is not an entry and is dropped by repacking. */
         fun isSignatureFile(name: String): Boolean {

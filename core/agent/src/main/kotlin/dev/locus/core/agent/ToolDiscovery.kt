@@ -95,8 +95,10 @@ object ToolDiscovery {
             "click, type and read, device_* (the phone's own apps), weather and wikipedia, calculate (exact arithmetic, unit " +
             "conversions and date maths: use it rather than working numbers out yourself), notify_me, git_commit, skill_create, " +
             "connector_create, the apk_* tools (an Android package in the workspace: open and inspect it, read its manifest, " +
-            "resources and dex code, outline classes, follow cross-references, and edit it into a new signed APK with " +
-            "apk_edit_open, apk_edit_text, apk_edit_resource, apk_patch_bytes, apk_edit_check and apk_build; prefer them " +
+            "resources, dex code and native libraries (disassemble and cross-reference .so code), outline classes, " +
+            "follow cross-references, and edit it into a new signed APK with apk_edit_open, apk_edit_text, " +
+            "apk_edit_resource, apk_patch_bytes, apk_native_patch_instructions, apk_native_patch_string, " +
+            "apk_edit_check and apk_build; prefer them " +
             "over shelling out to unzip), the integrations (GitHub, Vercel, Netlify, Cloudflare, Supabase, Render, email, SSH) and the tools of " +
             "the user's MCP servers, are found with find_tools and run with call_tool, which works exactly like calling the tool " +
             "directly. Search before telling the user you can't do something."
@@ -131,7 +133,7 @@ object ToolDiscovery {
             n.startsWith("device_") || dev.locus.core.model.DeviceIntegrations.isIntegration(n)
         },
         "notify_me (push notifications)" to { n: String -> n == "notify_me" },
-        "APK inspection and editing (open an Android package, list and search its entries, read its manifest and resources, outline dex classes, dex and resource cross-references, edit text, resources and bytes, check and build a signed APK)" to { n: String -> n.startsWith("apk_") },
+        "APK inspection and editing (open an Android package, list and search its entries, read its manifest and resources, outline dex classes, dex, resource and native cross-references, inspect and disassemble native libraries, edit text, resources, bytes, native instructions and strings, check and build a signed APK)" to { n: String -> n.startsWith("apk_") },
         "weather and Wikipedia" to { n: String -> n == "weather" || n == "wikipedia" },
         "GitHub" to { n: String -> n.startsWith("github_") },
         "Vercel" to { n: String -> n.startsWith("vercel_") },

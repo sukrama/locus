@@ -19,3 +19,6 @@ captures/
 
 # The benchmark's private held-out tasks (docs/benchmarks/README.md, "Held-out tasks") are never committed.
 /bench/heldout/
+
+# Capstone/Keystone sources for core/native, fetched pinned by tools/fetch-native-sources.sh.
+core/native/.native-src/

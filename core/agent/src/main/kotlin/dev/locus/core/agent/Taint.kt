@@ -229,8 +229,11 @@ object Taint {
         // An APK's contents are the user's files, like read_file's (docs/design/apk-tools.md).
         "apk_open", "apk_list", "apk_search", "apk_read_text", "apk_read_bytes", "apk_resource_read",
         "apk_dex_outline_class", "apk_dex_xref", "apk_resource_xref", "apk_continue",
+        "apk_native_inspect", "apk_native_read_items", "apk_native_map_address", "apk_native_xref",
+        "apk_native_disassemble", "apk_native_function_cfg",
         // Edit results quote the APK's contents back (diffs, values) and the build summary describes it.
         "apk_edit_open", "apk_edit_text", "apk_edit_resource", "apk_patch_bytes", "apk_edit_check", "apk_build",
+        "apk_native_patch_instructions", "apk_native_patch_string",
         "memory_read", "memory_search",
         "chat_history_search", "chat_history_read",
         "email_list", "email_read",

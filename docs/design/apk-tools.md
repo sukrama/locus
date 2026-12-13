@@ -1,13 +1,18 @@
 # APK tools: the agent inspects Android app packages
 
-Status: phases 1 and 2 built and phone-verified 2026-12-13 (fork); phase 3 (edit, check, build,
-sign) built the same day, verified on the VM against a real APK, not yet tried on the phone. Code:
-`core/agent/.../tools/apk/ApkTools.kt` (the eighteen tools, sessions, paging), `ApkSession.kt`
-(the reader), `ApkDex.kt` (the dex index, outline and cross-references) and `ApkEdit.kt` (edit
-sessions, repacking, alignment, signing), names in `core/model/.../ApkTools.kt`, registered with
-the workspace tools. Tests: `ApkToolsTest`. Dependencies: ARSCLib 1.4.0 (binary manifest, resource
-table, binary XML), smali-dexlib2 3.0.9 (dex code) and apksig 9.5.3 (signing and verification, the
-same version as the project's AGP), all pure Java 8, added to core/agent.
+Status: phases 1–3 built and phone-verified 2026-12-13/14 (fork), including installing a rebuilt
+APK whose label was edited. Phase 4 (native) built 2026-12-14, verified on the VM against real
+libraries from a Locus APK, not yet tried on the phone. Code:
+`core/agent/.../tools/apk/ApkTools.kt` (the twenty-six tools, sessions, paging), `ApkSession.kt`
+(the reader), `ApkDex.kt` (the dex index, outline and cross-references), `ApkEdit.kt` (edit
+sessions, repacking, alignment, signing) and `ApkNative.kt` (the ELF parser and native analysis),
+names in `core/model/.../ApkTools.kt`, registered with the workspace tools. The disassembler and
+assembler sit behind the `NativeEngine` interface in core/agent; `core/native` implements it with
+Capstone + Keystone over JNI (`liblocusnative.so`, injected like the Linux syntax checker).
+Tests: `ApkToolsTest`. Dependencies: ARSCLib 1.4.0 (binary manifest, resource table, binary XML),
+smali-dexlib2 3.0.9 (dex code) and apksig 9.5.3 (signing and verification, the same version as the
+project's AGP), all pure Java 8, added to core/agent; Capstone 5.0.9 and Keystone (master) as
+native sources fetched pinned, below.
 
 ## Why
 
@@ -107,10 +112,58 @@ Android Keystore APIs and no extra library is taken for one certificate, so the 
 hand-encoded DER. The signature always differs from the original: the built APK installs only
 after uninstalling the original, unless the package name is changed.
 
+## Phase 4 tools (native)
+
+- `apk_native_inspect(library)` — ELF header, architecture/ABI, type, entry, SONAME, build-id,
+  stripped or not, needed libraries, exported/imported dynamic symbol counts, function and
+  relocation counts, sections and segments, `.init_array` entries, JNI exports.
+- `apk_native_read_items(library, kind, contains?, max_results?)` — `strings`, `symbols`,
+  `relocations` or `functions` (symbols merged with `.eh_frame` FDEs and ARM `.ARM.exidx`),
+  paginated like every long result.
+- `apk_native_map_address(library, address? | offset?)` — virtual address to file offset or back,
+  with the containing section, segment, symbol and string. Exactly one of the two.
+- `apk_native_xref(library, target, max_results?)` — direct references to a symbol, `string:exact`
+  or an address: branch/call targets, calls through PLT stubs, ADRP+ADD/LDR/STR pairs, RIP-relative
+  operands, ARM literal loads and relocations. The result states its limits: indirect calls,
+  computed addresses and data-table references are not found.
+- `apk_native_disassemble(library, target, count?, mode?)` — Capstone disassembly at a symbol or
+  address (ARM64, ARM32 ARM/Thumb, x86_64), annotated with branch-target symbols, ADRP-pair and
+  RIP-relative string/symbol references. ARM32 mode comes from the symbol's Thumb bit, address
+  bit 0, the containing function or `$a`/`$t` mapping symbols — never assumed; when nothing
+  decides it the tool refuses and asks for `mode`.
+- `apk_native_function_cfg(library, target, mode?)` — basic blocks and edges (branch, fallthrough,
+  return, indirect, outside-function) from the disassembly. A target with no known extent is
+  refused rather than guessed.
+- `apk_native_patch_instructions(entry, address|offset, assembly, mode?, length?, expected_hex?)`
+  — assembles with Keystone and patches into the edit session (WRITE/Ask). The patch replaces
+  exactly `length` bytes (default: the assembled size); shorter assembly is NOP-padded, longer is
+  refused. `expected_hex` guards the current bytes. ARM/Thumb mode rules as disassembly.
+- `apk_native_patch_string(entry, find|address, replace, occurrence?)` — replaces a NUL-terminated
+  string in a native library (WRITE/Ask). The replacement plus terminator must fit the original
+  slot; the rest is NUL-padded. A longer replacement is refused — it cannot be patched in place
+  without moving every later offset. Ambiguous occurrences are listed, not guessed.
+
+The ELF parser is Locus's own Kotlin (`ApkNative.kt`): ELF32/64, little-endian, sections,
+segments, dynamic and static symbol tables, the dynamic segment, REL/RELA relocations (Android
+packed relocations are detected and reported, not decoded), GNU build-id notes, `.eh_frame`
+FDE ranges and `.ARM.exidx`. Disassembly and assembly are the only native code: Capstone 5.0.9
+(ARM, ARM64, x86 backends) and Keystone (AArch64, ARM, X86 targets) linked statically into
+`liblocusnative.so` by `core/native`, host ABIs arm64-v8a and x86_64, target architectures
+ARM64, ARM32 and x86_64. Their sources are not vendored: `tools/fetch-native-sources.sh`
+downloads the pinned tarballs, verifies sha256, and unpacks into `core/native/.native-src/`
+(gitignored); a Gradle task runs it before building, and the fork workflow caches the sources
+and CMake tree. `apk_edit_check` also re-parses any patched `.so` as ELF.
+
+Assembler choice, recorded 2026-12-14: a trial build of LLVM MC (Apache-2.0, licence-clean)
+measured 12.18 MB stripped per ABI — too big. The fork maintainer chose Keystone instead and
+accepted its GPL-2.0-only licence against Locus's AGPL-3.0; see `core/native/NOTICE`. Keystone
+has no release above 0.9.2 (2020), so the build pins master commit
+`0d9567f08c0c23e8f604b2cad3d49450c93cfb40` (2026-07-18) by tarball sha256. Capstone is BSD-3.
+
 ## Risk, capability, discovery, taint
 
-The twelve read tools are risk READ, Allow by default, observations, capability READ,
-skill-manifest permission `files.read`. The six edit tools are risk WRITE (Ask by default),
+The eighteen read tools are risk READ, Allow by default, observations, capability READ,
+skill-manifest permission `files.read`. The eight edit tools are risk WRITE (Ask by default),
 capability LOCAL (Workspace-mode chats may use them; read-only chats may not), skill-manifest
 permission `files.write`. Discovery-only, so existing chats keep their tool lists
 and cached prefixes; on OpenAI Responses the tools sit quietly in the `connector` namespace for
@@ -152,18 +205,25 @@ inspection and by running on the VM, not yet on a phone.
 
 ## Not done / unverified
 
-- The native tools are a later phase. Smali text editing is not part of phase 3; dex changes go
-  through `apk_patch_bytes`.
+- Smali text editing is not part of these phases; dex changes go through `apk_patch_bytes`.
+- Native xref is a direct-reference scan, not a full analysis (see its stated limits); Android
+  packed relocations are reported, not decoded; `.eh_frame` FDE decoding covers the encodings
+  Android toolchains emit (absptr/pcrel), not datarel/textrel/funcrel.
 - Split APKs open and edit one part at a time; merging a split set is not done, and a rebuilt
   split still needs its sibling parts signed with the same key to install as a set.
 - Installed apps are not readable, only APK files in the workspace.
-- Phase 3 not tried on the phone: installability of a rebuilt APK, and apksig/ARSCLib behaviour
-  under Android's runtime, are proven only when the user installs a built APK. The full Gradle
-  build runs in CI after push (the VM has no Android SDK). Verified instead: the code compiles
-  with the Kotlin 2.4.21 compiler against the real ARSCLib/dexlib2/apksig jars, `ApkToolsTest`
-  passes (6 tests, including an edit/check/build round-trip over a synthetic APK with a stored
-  native library whose page alignment is asserted), and a harness ran phase 3 against the real
-  30 MB Locus APK: `@string/app_name` changed in the table, a guarded byte patch in a native
-  library, `versionName` edited in the binary manifest, a plain-text entry edited, check OK,
-  build signed v2+v3 and verified by apksig, output re-opened with the edited label and version,
-  resources.arsc 4-byte aligned, and the same signing certificate reused across builds.
+- Phase 4 not tried on the phone: loading `liblocusnative.so` and running Capstone/Keystone
+  under Android, and the APK size impact on device, are proven only when the user installs the
+  build. The full Gradle build runs in CI after push (the VM has no Android SDK or NDK).
+  Verified instead: the Kotlin compiles with the 2.4.21 compiler against the real
+  ARSCLib/dexlib2/apksig jars; `ApkToolsTest` passes (8 tests, including synthetic ARM64 and
+  ARM32-Thumb libraries through every native tool with a deterministic fake engine, and the
+  phase 3 edit/check/build round-trip); `tools/fetch-native-sources.sh` downloads and
+  sha256-verifies both pinned sources; the same CMakeLists builds `liblocusnative.so` on the
+  host (x86_64, 8.39 MB stripped, 1.52 MB gzipped — the Android arm64 size is measured in CI);
+  and a harness ran the real JNI engine against libraries from the real Locus APK: inspect,
+  functions (4,935 in libllama.so), strings, relocations, address mapping, disassembly with
+  annotations, a 103-block CFG, string xref via ADRP+ADD, imported-symbol xref via PLT stub,
+  instruction and string patches with guards refusing correctly, edit check, signed build, and
+  the patched bytes disassembling as written in the re-opened APK. Assembly round-trips were
+  verified for ARM64, ARM, Thumb and x86_64.

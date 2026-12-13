@@ -1,0 +1,21 @@
+Locus's native engine for the APK tools (docs/design/apk-tools.md, phase 4) links two
+third-party libraries into liblocusnative.so. Locus itself is AGPL-3.0-or-later; these keep
+their own licences. Their sources are not vendored in this repository:
+tools/fetch-native-sources.sh downloads the pinned tarballs below, verifies their sha256,
+and unpacks them into core/native/.native-src/ for the CMake build.
+
+Capstone 5.0.9 — disassembly (ARM, ARM64 and x86 backends only)
+  Licence: BSD 3-Clause (LICENSE.TXT in the Capstone source tree).
+  Source:  https://github.com/capstone-engine/capstone, tag 5.0.9
+           tarball sha256 0619da31af08152600af95c481527ef6d756c0a8404fca7544a4fdf6dfc2c0f9
+
+Keystone (master, no release above 0.9.2 from 2020) — assembly (AArch64, ARM and X86 targets)
+  Licence: GPL-2.0-only (COPYING in the Keystone source tree; a commercial licence is the
+           alternative the project offers). This is not compatible with AGPL-3.0 in the usual
+           reading. The fork maintainer chose Keystone anyway on 2026-12-14, after a trial
+           build measured the licence-clean alternative (LLVM MC) at 12.18 MB stripped per
+           ABI, and accepted the GPL-2.0-only terms for this fork. Anyone redistributing this
+           fork should make that call for themselves.
+  Source:  https://github.com/keystone-engine/keystone, commit
+           0d9567f08c0c23e8f604b2cad3d49450c93cfb40 (2026-07-18)
+           tarball sha256 0995127fc656680f94b6e29fd28a02b56dd15d83f3f27366bb81155ced594914

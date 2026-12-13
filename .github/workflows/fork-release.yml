@@ -16,6 +16,7 @@ on:
       - "build-logic/**"
       - "gradle/**"
       - ".github/workflows/fork-release.yml"
+      - "tools/fetch-native-sources.sh"
 
 permissions:
   contents: read
@@ -48,6 +49,16 @@ jobs:
           NDK_VERSION=$(sed -nE 's/^ndk = "([^"]+)"$/\1/p' gradle/libs.versions.toml)
           if [ -z "$NDK_VERSION" ]; then echo "::error::No ndk line in gradle/libs.versions.toml."; exit 1; fi
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null
+
+      # core:native links Capstone + Keystone (APK tools phase 4). The pinned
+      # sources are fetched by Gradle (tools/fetch-native-sources.sh, sha256
+      # verified); cache them and the CMake build tree between runs.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            core/native/.native-src
+            core/native/.cxx
+          key: locus-native-${{ hashFiles('tools/fetch-native-sources.sh', 'core/native/src/main/cpp/CMakeLists.txt', 'gradle/libs.versions.toml') }}
 
       - name: Decode keystore
         env:
