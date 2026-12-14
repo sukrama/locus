@@ -379,6 +379,10 @@
         <item quantity="other">%1$d failed</item>
     </plurals>
     <string name="chat_screen_working">working</string>
+    <string name="chat_summary_title">Summary</string>
+    <string name="chat_summary_show">Show summary</string>
+    <string name="chat_summary_back">Back to summary</string>
+    <string name="chat_summary_detail">Details</string>
     <string name="chat_screen_temporary_title">A temporary chat</string>
     <string name="chat_screen_welcome">What should we work on?</string>
     <string name="chat_screen_temporary_body">No memory, and it\'s deleted when you leave. Files it writes stay in the workspace; approvals work as usual.</string>

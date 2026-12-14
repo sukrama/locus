@@ -1968,6 +1968,7 @@ private fun StepsGroup(steps: List<ChatItem>, activeTool: String?) {
     // Short runs are shown in full; a summary would hide as much as it saves.
     val failed = calls.count { it.result?.isError == true && it.result.decision != ApprovalDecision.USER_DENIED }
     val latestNote = shown.lastOrNull { it is ChatItem.Note } as ChatItem.Note?
+    var showSummary by rememberSaveable(steps.first().key) { mutableStateOf(false) }
     StepsCard(
         firstKey = steps.first().key,
         count = allCalls.size,
@@ -1976,12 +1977,14 @@ private fun StepsGroup(steps: List<ChatItem>, activeTool: String?) {
         failed = failed,
         anyRunning = calls.any(::running),
         latestNote = latestNote?.shown(LocalResources.current),
+        onSummary = { showSummary = true },
         list = { StepList(shown) },
         footer = if (groups.isEmpty()) null else { divided ->
             if (divided || shown.isNotEmpty() || reads.isNotEmpty()) GroupDivider(inset = Spacing.md)
             groups.forEach { CheckGroupRow(it, running = ::running) }
         },
     )
+    if (showSummary) SummarySheet(steps, activeTool = activeTool, onDismiss = { showSummary = false })
 }
 
 /**
@@ -1999,6 +2002,8 @@ internal fun StepsCard(
     failed: Int,
     anyRunning: Boolean,
     latestNote: String?,
+    /** When set, tapping the summary row opens the Summary sheet instead of expanding inline. */
+    onSummary: (() -> Unit)? = null,
     list: @Composable () -> Unit,
     footer: (@Composable (divided: Boolean) -> Unit)? = null,
 ) {
@@ -2006,13 +2011,19 @@ internal fun StepsCard(
     LocusCard(contentPadding = PaddingValues(0.dp)) {
         if (collapsible) {
             val label = pluralStringResource(R.plurals.chat_screen_steps, count, count)
-            val hideShowSteps = stringResource(if (expanded) R.string.chat_screen_hide_steps else R.string.chat_screen_show_steps)
+            val hideShowSteps = stringResource(
+                when {
+                    onSummary != null -> R.string.chat_summary_show
+                    expanded -> R.string.chat_screen_hide_steps
+                    else -> R.string.chat_screen_show_steps
+                },
+            )
             val failedText = if (failed > 0) pluralStringResource(R.plurals.chat_screen_n_failed, failed, failed) else ""
             val workingText = stringResource(R.string.chat_screen_working)
             val expandedText = stringResource(if (expanded) R.string.chat_changes_expanded else R.string.chat_changes_collapsed)
             Row(
                 Modifier.fillMaxWidth().heightIn(min = Sizes.touchTarget)
-                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = hideShowSteps) { expanded = !expanded }
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = hideShowSteps) { if (onSummary != null) onSummary() else expanded = !expanded }
                     .padding(horizontal = Spacing.md, vertical = Spacing.xs)
                     .semantics {
                         contentDescription = label + (if (failed > 0) ", $failedText" else "") + (if (anyRunning) ", $workingText" else "")
@@ -2023,21 +2034,21 @@ internal fun StepsCard(
                 // One tile per kind of tool used, so the summary shows what sort of work it was.
                 AccentTileStack(accents.distinctBy { it.first }.take(4))
                 Text(label, modifier = Modifier.padding(start = Spacing.sm).weight(1f), style = LocusType.rowSupporting)
-                if (anyRunning && !expanded) WorkingMark(Modifier.padding(end = Spacing.sm), compact = true)
+                if (anyRunning && (onSummary != null || !expanded)) WorkingMark(Modifier.padding(end = Spacing.sm), compact = true)
                 if (failed > 0) Text(failedText, Modifier.padding(end = Spacing.sm), style = LocusType.chip, color = Locus.colors.critical)
                 Icon(
                     LocusIcons.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(IconSize.small).rotate(if (expanded) 270f else 90f),
+                    modifier = Modifier.size(IconSize.small).rotate(if (onSummary != null) 0f else if (expanded) 270f else 90f),
                 )
             }
-            if (!expanded && latestNote != null) {
+            if ((onSummary != null || !expanded) && latestNote != null) {
                 SupportingText(latestNote.asNote(), Modifier.padding(start = Spacing.md, end = Spacing.md, bottom = Spacing.sm), maxLines = 2)
             }
         }
         // One place for the list, open or folded, so its rows keep their state.
-        AnimatedVisibility(!collapsible || expanded) { Column { list() } }
+        AnimatedVisibility(!collapsible || (onSummary == null && expanded)) { Column { list() } }
         footer?.invoke(collapsible)
     }
 }
