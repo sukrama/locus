@@ -1,2 +1,2 @@
 ### Changed
-- **Steps open a Summary sheet.** Tapping a turn's "N steps" row now opens a bottom sheet with the run as a timeline — one row per step with its kind's mark, state and failures — instead of expanding the list inside the chat. Tapping a step in the sheet shows its input and result. Short runs still show in full in the chat.
+- **Steps open a Summary sheet.** A turn's steps row in the chat now describes the latest step — what the run is doing, updating live, or what it last did — instead of counting steps, and tapping it opens a bottom sheet at half height (drag up for full) with the run as a timeline: one row per step with its kind's mark, state and failures. Tapping a step in the sheet shows its input and result. Short runs still show in full in the chat.

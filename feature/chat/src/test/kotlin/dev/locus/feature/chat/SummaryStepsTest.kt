@@ -45,6 +45,28 @@ class SummaryStepsTest {
         assertNull(rows[1].detail)
     }
 
+    private fun activity(steps: List<ChatItem>) = latestActivity(
+        steps = steps,
+        toolLabel = { name, _, done -> if (done) "Did $name" else "Doing $name" },
+        noteText = { it.text },
+        thoughtText = { "Thought" },
+    )
+
+    @Test
+    fun `the row describes the latest step, live while it runs`() {
+        val steps = listOf(
+            ChatItem.Note("n1", "Checking the support."),
+            ChatItem.ToolCall("c1", "web_search", "{}", null),
+        )
+        assertEquals("Doing web_search", activity(steps))
+        assertEquals(
+            "Checking the support.",
+            activity(steps + ChatItem.Note("n2", "Checking the support.") + ChatItem.Thought("t1", "hmm", durationMs = 1_000, inSteps = true)),
+        )
+        assertEquals("Thought", activity(listOf(ChatItem.Thought("t1", "hmm", durationMs = 1_000, inSteps = true))))
+        assertNull(activity(listOf(ChatItem.User("u1", "hi"))))
+    }
+
     @Test
     fun `a call with no result and nothing running is not run`() {
         val rows = rows(listOf(ChatItem.ToolCall("c1", "read_file", "{}", null)))

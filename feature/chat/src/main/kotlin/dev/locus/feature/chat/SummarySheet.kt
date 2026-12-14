@@ -151,6 +151,30 @@ internal fun summarySteps(
 private const val DETAIL_CHARS = 8_000
 
 /**
+ * The latest step's description, for the row in the chat that opens the sheet: the most recent
+ * narration, tool call or check, so the row says what the run is doing (or last did) instead of
+ * counting steps. A thought's label is only used when nothing else has happened yet. Null when
+ * there is no step to describe.
+ */
+internal fun latestActivity(
+    steps: List<ChatItem>,
+    toolLabel: (name: String, argumentsJson: String, done: Boolean) -> String,
+    noteText: (ChatItem.Note) -> String,
+    thoughtText: (ChatItem.Thought) -> String,
+): String? {
+    val latest = steps.lastOrNull { it is ChatItem.Note || it is ChatItem.ToolCall || it is ChatItem.Verification }
+        ?: steps.lastOrNull { it is ChatItem.Thought }
+        ?: return null
+    return when (latest) {
+        is ChatItem.Note -> noteText(latest)
+        is ChatItem.ToolCall -> toolLabel(latest.name, latest.argumentsJson, latest.result != null)
+        is ChatItem.Verification -> toolLabel(latest.call.name, latest.call.argumentsJson, latest.outcome.passed != null)
+        is ChatItem.Thought -> thoughtText(latest)
+        else -> null
+    }?.takeIf { it.isNotBlank() }
+}
+
+/**
  * The Summary sheet: a turn's steps as a timeline, one row per step with its kind's mark in a
  * circle and a line joining them. Tapping a row with detail opens that step inside the sheet.
  * [steps] is the live list, so a sheet opened mid-run keeps filling in.
@@ -173,6 +197,8 @@ internal fun SummarySheet(steps: List<ChatItem>, activeTool: String?, onDismiss:
         title = open?.title ?: stringResource(R.string.chat_summary_title),
         onDismiss = onDismiss,
         scrollable = false,
+        // Opens at half height over the chat; drag up for the full timeline.
+        partiallyExpanded = true,
     ) {
         if (open == null) {
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {

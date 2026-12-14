@@ -684,6 +684,13 @@ fun LocusSheet(
      * still covers the screen and takes every tap.
      */
     dismissible: Boolean = true,
+    /**
+     * True to open at half height and let a drag up expand to full, for a sheet read over what is
+     * behind it rather than worked in. Only with [scrollable] false: the content is then its own
+     * lazy list, whose nested scrolling expands the sheet before it scrolls itself. A scrolling
+     * column keeps the no-drag rule above, so it cannot half-open.
+     */
+    partiallyExpanded: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // The sheet is a window of its own: a secret field in it ([SecretContent]) makes this window secure.
@@ -696,7 +703,7 @@ fun LocusSheet(
         // up and down until it is closed. Back, a tap outside and its own buttons still close it.
         sheetGesturesEnabled = !scrollable,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
+            skipPartiallyExpanded = !(partiallyExpanded && !scrollable),
             confirmValueChange = { canDismiss || it != androidx.compose.material3.SheetValue.Hidden },
         ),
         containerColor = MaterialTheme.colorScheme.surface,
